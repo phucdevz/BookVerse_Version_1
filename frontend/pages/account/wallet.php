@@ -1,4 +1,8 @@
 <?php 
+// Require user authentication
+require_once __DIR__.'/../../includes/auth-check.php';
+requireAnyRole(['user', 'seller', 'admin']);
+
 $pageTitle='Ví điện tử - Bookverse'; 
 $extraCss=['../../assets/css/main.css', '../../assets/css/account.css', '../../assets/css/wallet.css']; 
 $extraJs=['../../assets/js/main.js', '../../assets/js/pages/wallet.js'];

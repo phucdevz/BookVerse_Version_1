@@ -37,7 +37,7 @@ include __DIR__.'/../../includes/auth-header.php';
             Nhập email của bạn để nhận mã OTP khôi phục mật khẩu
         </p>
         
-        <form id="forgotForm" class="auth-form" action="forgot.php" method="POST">
+        <form id="forgotForm" class="auth-form">
             <div id="forgotError" class="error-message" style="display: none;"></div>
             <div id="forgotSuccess" class="success-message" style="display: none;"></div>
             

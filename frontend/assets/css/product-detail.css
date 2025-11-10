@@ -59,7 +59,7 @@
 
 .product-detail-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 0.9fr 1.1fr;
     gap: 3rem;
     padding: 2rem;
 }
@@ -73,10 +73,12 @@
 
 .main-image-container {
     position: relative;
-    aspect-ratio: 1;
+    aspect-ratio: 3 / 4; /* book cover ratio */
     border-radius: var(--radius-lg);
     overflow: hidden;
-    background: var(--bg-tertiary);
+    background: linear-gradient(180deg, var(--bg-tertiary), var(--bg-secondary));
+    border: 1px solid var(--border-color);
+    box-shadow: var(--shadow-md);
     cursor: zoom-in;
 }
 
@@ -124,8 +126,8 @@
 
 .thumbnail-item {
     flex-shrink: 0;
-    width: 80px;
-    height: 80px;
+    width: 72px;
+    height: 96px;
     border-radius: var(--radius-md);
     overflow: hidden;
     cursor: pointer;
@@ -148,6 +150,8 @@
     display: flex;
     flex-direction: column;
     gap: 1.5rem;
+    position: sticky;
+    top: 24px;
 }
 
 .product-header {
@@ -280,6 +284,7 @@
     background: linear-gradient(135deg, var(--primary-color), var(--accent-color));
     border-radius: var(--radius-lg);
     color: white;
+    box-shadow: var(--shadow-lg);
 }
 
 .price-display {
@@ -384,6 +389,11 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 1rem;
+}
+
+/* Make wishlist full width on desktop for better balance */
+.action-buttons .btn-secondary {
+    grid-column: 1 / -1;
 }
 
 .btn-large {
@@ -730,6 +740,7 @@
     
     .product-info {
         order: 2;
+        position: static;
     }
 }
 

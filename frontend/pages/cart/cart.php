@@ -1,7 +1,11 @@
 <?php 
+// Require user authentication for cart
+require_once __DIR__.'/../../includes/auth-check.php';
+requireAnyRole(['user', 'seller', 'admin']);
+
 $pageTitle='Giỏ hàng'; 
-$extraCss=['../../assets/css/main.css', '../../assets/css/cart.css']; 
-$extraJs=['../../assets/js/main.js', '../../assets/js/api.js','../../assets/js/cart.js'];
+$extraCss=['assets/css/cart.css']; 
+$extraJs=['assets/js/api.js','assets/js/cart.js'];
 include __DIR__.'/../../includes/header.php'; 
 ?>
 

@@ -1,4 +1,8 @@
 <?php 
+// Require user authentication for checkout
+require_once __DIR__.'/../../includes/auth-check.php';
+requireAnyRole(['user', 'seller', 'admin']);
+
 $pageTitle='Thanh toán'; 
 $extraCss=['../../assets/css/main.css', '../../assets/css/checkout.css']; 
 $extraJs=['../../assets/js/main.js', '../../assets/js/api.js','../../assets/js/checkout.js'];
@@ -39,7 +43,7 @@ include __DIR__.'/../../includes/header.php';
         <div class="checkout-content">
             <!-- Checkout Form -->
             <div class="checkout-form-section">
-                <form id="checkoutForm" class="checkout-form" action="checkout.php" method="POST">
+                <form id="checkoutForm" class="checkout-form">
                     <!-- Step 1: Customer Information -->
                     <div class="checkout-step active" id="step1">
                         <div class="step-header">
@@ -78,7 +82,7 @@ include __DIR__.'/../../includes/header.php';
                                     <label for="city">Tỉnh/Thành phố *</label>
                                     <select id="city" name="city" required>
                                         <option value="">Chọn tỉnh/thành phố</option>
-                                        <option value="hanoi">Hà Nội</option>
+                                        <option value="hanoi">TP Hồ Chí Minh</option>
                                         <option value="hcm">TP. Hồ Chí Minh</option>
                                         <option value="danang">Đà Nẵng</option>
                                         <option value="cantho">Cần Thơ</option>

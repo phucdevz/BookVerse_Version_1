@@ -151,6 +151,8 @@ function getCategoryIcon(categoryName) {
 async function loadFeaturedProducts() {
     const productsGrid = document.getElementById('productsGrid');
     if (!productsGrid) return;
+    // If a page manages the products grid manually (e.g., products list mockup), skip
+    if (productsGrid.dataset && productsGrid.dataset.managed === 'manual') return;
 
     try {
         // Show loading state
@@ -176,10 +178,10 @@ function displayProducts(products) {
     const productsHTML = products.map((product, index) => `
         <div class="product-card animate-in" style="animation-delay: ${index * 100}ms">
             <div class="product-image-container">
-                <img data-src="${product.images[0]?.url || 'assets/images/no-image.jpg'}" 
+                <img data-src="${(product.images && product.images[0] && (product.images[0].url || product.images[0])) || 'assets/images/placeholder-book.svg'}" 
                      alt="${escapeHtml(product.title)}" 
                      class="product-image lazy"
-                     onerror="this.src='assets/images/no-image.jpg'">
+                     onerror="this.src='assets/images/placeholder-book.svg'">
                 <div class="product-badge">
                     ${product.isFeatured ? '<span class="badge featured">Nổi bật</span>' : ''}
                     ${product.originalPrice && product.originalPrice > product.price ? 
@@ -258,10 +260,10 @@ function displaySellers(sellers) {
     const sellersHTML = sellers.map(seller => `
         <div class="seller-card">
             <div class="seller-avatar">
-                <img src="${seller.profile?.avatar || 'assets/images/default-avatar.jpg'}" 
+                <img src="${seller.profile?.avatar || 'assets/images/default-avatar.svg'}" 
                      alt="${seller.username}" 
                      class="avatar-image"
-                     onerror="this.src='assets/images/default-avatar.jpg'">
+                     onerror="this.src='assets/images/default-avatar.svg'">
             </div>
             <div class="seller-info">
                 <h3 class="seller-name">${seller.sellerProfile?.businessName || seller.username}</h3>
@@ -270,7 +272,7 @@ function displaySellers(sellers) {
                     <span class="stat">⭐ 4.8/5</span>
                     <span class="stat">📦 100+ sản phẩm</span>
                 </div>
-                <a href="seller.php?id=${seller._id}" class="btn btn-outline">
+                <a href="pages/sellers/top-sellers.php" class="btn btn-outline btn-center">
                     Xem cửa hàng
                 </a>
             </div>
@@ -348,14 +350,45 @@ function setupEventListeners() {
     const userDropdown = document.getElementById('userDropdown');
     
     if (userBtn && userDropdown) {
+        // Toggle on click
         userBtn.addEventListener('click', function(e) {
+            e.preventDefault();
             e.stopPropagation();
-            userDropdown.classList.toggle('show');
-        });
+            
+            const isExpanded = userBtn.getAttribute('aria-expanded') === 'true';
+            
+            // Toggle dropdown visibility
+            if (isExpanded) {
+                userBtn.setAttribute('aria-expanded', 'false');
+                userDropdown.setAttribute('aria-hidden', 'true');
+                userDropdown.classList.remove('show');
+                userDropdown.style.display = 'none';
+            } else {
+                userBtn.setAttribute('aria-expanded', 'true');
+                userDropdown.setAttribute('aria-hidden', 'false');
+                userDropdown.classList.add('show');
+                userDropdown.style.display = 'block';
+            }
+        }, true);
 
         // Close dropdown when clicking outside
-        document.addEventListener('click', function() {
-            userDropdown.classList.remove('show');
+        document.addEventListener('click', function(e) {
+            if (!userBtn.contains(e.target) && !userDropdown.contains(e.target)) {
+                userBtn.setAttribute('aria-expanded', 'false');
+                userDropdown.setAttribute('aria-hidden', 'true');
+                userDropdown.classList.remove('show');
+                userDropdown.style.display = 'none';
+            }
+        });
+        
+        // Close dropdown when pressing Escape
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                userBtn.setAttribute('aria-expanded', 'false');
+                userDropdown.setAttribute('aria-hidden', 'true');
+                userDropdown.classList.remove('show');
+                userDropdown.style.display = 'none';
+            }
         });
     }
 
@@ -368,7 +401,7 @@ function setupEventListeners() {
             const query = searchInput.value.trim();
             
             if (query) {
-                window.location.href = `search.php?q=${encodeURIComponent(query)}`;
+                window.location.href = `pages/products/list.php?search=${encodeURIComponent(query)}`;
             }
         });
     }
@@ -393,8 +426,24 @@ async function checkAuthStatus() {
 // Update user interface based on authentication status
 function updateUserInterface(user) {
     const userDropdown = document.getElementById('userDropdown');
+    const userBtn = document.getElementById('userBtn');
+    if (userBtn && user) {
+        const labelSpan = userBtn.querySelector('span:nth-child(2)');
+        if (labelSpan) {
+            const displayName = (user.profile?.firstName || user.profile?.lastName)
+                ? `${user.profile?.firstName || ''} ${user.profile?.lastName || ''}`.trim()
+                : (user.username || 'Tài khoản');
+            labelSpan.textContent = displayName;
+        }
+    }
     if (userDropdown && user) {
+        const balance = user.wallet?.balance ?? 0;
+        const fmt = (window.api && typeof window.api.formatPrice === 'function')
+            ? window.api.formatPrice(balance)
+            : `${balance} VND`;
         userDropdown.innerHTML = `
+            <div class="dropdown-balance">Số dư ví: <strong>${fmt}</strong></div>
+            <hr>
             <a href="profile.php" class="dropdown-link">Hồ sơ cá nhân</a>
             <a href="orders.php" class="dropdown-link">Đơn hàng</a>
             <a href="wishlist.php" class="dropdown-link">Yêu thích</a>
@@ -438,6 +487,7 @@ function addLoadingStates() {
     grids.forEach(gridId => {
         const grid = document.getElementById(gridId);
         if (grid) {
+            if (grid.dataset && grid.dataset.managed === 'manual') return;
             grid.innerHTML = `
                 <div class="loading">
                     <div class="spinner"></div>
@@ -515,167 +565,44 @@ function showLoadingState(container, message = 'Đang tải...') {
 }
 
 function showErrorState(container, message, retryCallback = null) {
-    container.innerHTML = `
-        <div class="error-state">
-            <div class="error-icon">⚠️</div>
-            <p class="error-text">${message}</p>
-            ${retryCallback ? `<button class="btn btn-outline" onclick="(${retryCallback.toString()})()">Thử lại</button>` : ''}
-        </div>
-    `;
+	container.innerHTML = `
+		<div class="error-state">
+			<div class="error-icon">⚠️</div>
+			<p class="error-text">${message}</p>
+			${retryCallback ? `<button class="btn btn-outline" onclick="(${retryCallback.toString()})()">Thử lại</button>` : ''}
+		</div>
+	`;
 }
 
-function showToast(message, type = 'info', duration = 3000) {
-    // Remove existing toasts
-    const existingToasts = document.querySelectorAll('.toast');
-    existingToasts.forEach(toast => toast.remove());
-
-    const toast = document.createElement('div');
-    toast.className = `toast toast-${type}`;
-    toast.innerHTML = `
-        <div class="toast-content">
-            <span class="toast-icon">${getToastIcon(type)}</span>
-            <span class="toast-message">${message}</span>
-            <button class="toast-close" onclick="this.parentElement.parentElement.remove()">×</button>
-        </div>
-    `;
-
-    document.body.appendChild(toast);
-
-    // Animate in
-    setTimeout(() => toast.classList.add('show'), 100);
-
-    // Auto remove
-    setTimeout(() => {
-        toast.classList.remove('show');
-        setTimeout(() => toast.remove(), 300);
-    }, duration);
-}
-
-function getToastIcon(type) {
-    const icons = {
-        success: '✅',
-        error: '❌',
-        warning: '⚠️',
-        info: 'ℹ️'
-    };
-    return icons[type] || icons.info;
-}
-
-function showSuccess(message) {
-    showToast(message, 'success');
-}
-
-function showError(message) {
-    showToast(message, 'error');
-}
-
-// Performance optimization functions
-function initializePerformanceOptimizations() {
-    // Preload critical images
-    preloadCriticalImages();
-    
-    // Setup service worker if available
-    if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js').catch(console.error);
-    }
-    
-    // Setup offline detection
-    window.addEventListener('online', () => {
-        showToast('Kết nối internet đã được khôi phục', 'success');
-    });
-    
-    window.addEventListener('offline', () => {
-        showToast('Không có kết nối internet', 'warning');
-    });
-}
-
-function preloadCriticalImages() {
-    const criticalImages = [
-        'assets/images/logo.png',
-        'assets/images/no-image.jpg'
-    ];
-    
-    criticalImages.forEach(src => {
-        const img = new Image();
-        img.src = src;
-    });
-}
-
-// Enhanced animation functions
-function initializeAnimations() {
-    // Add scroll animations
-    const observerOptions = {
-        threshold: 0.1,
-        rootMargin: '0px 0px -50px 0px'
-    };
-
-    const observer = new IntersectionObserver((entries) => {
-        entries.forEach(entry => {
-            if (entry.isIntersecting) {
-                entry.target.classList.add('animate-in');
+// Global function to load user info in navigation (used across all pages)
+window.loadUserInfo = async function() {
+    try {
+        const token = localStorage.getItem('bookverse_token');
+        if (!token) return;
+        
+        const response = await api.getUserProfile();
+        if (response.success && response.data.user) {
+            const user = response.data.user;
+            const username = user.username || user.profile?.firstName || user.email?.split('@')[0] || 'User';
+            
+            // Update user button text
+            const userBtn = document.getElementById('userBtn');
+            if (userBtn) {
+                const span = userBtn.querySelector('span');
+                if (span && (span.textContent === 'User' || span.textContent === 'Tài khoản')) {
+                    span.textContent = username;
+                    console.log('✅ User info loaded:', username);
+                }
             }
-        });
-    }, observerOptions);
-
-    // Observe elements for animation
-    const animateElements = document.querySelectorAll('.category-card, .product-card, .seller-card, .section-title');
-    animateElements.forEach(el => observer.observe(el));
-}
-
-// Enhanced tooltip system
-function initializeTooltips() {
-    const tooltipElements = document.querySelectorAll('[data-tooltip]');
-    tooltipElements.forEach(element => {
-        element.addEventListener('mouseenter', showTooltip);
-        element.addEventListener('mouseleave', hideTooltip);
-    });
-}
-
-function showTooltip(e) {
-    const tooltip = document.createElement('div');
-    tooltip.className = 'tooltip';
-    tooltip.textContent = e.target.dataset.tooltip;
-    document.body.appendChild(tooltip);
-    
-    const rect = e.target.getBoundingClientRect();
-    tooltip.style.left = rect.left + rect.width / 2 - tooltip.offsetWidth / 2 + 'px';
-    tooltip.style.top = rect.top - tooltip.offsetHeight - 10 + 'px';
-}
-
-function hideTooltip() {
-    const tooltip = document.querySelector('.tooltip');
-    if (tooltip) {
-        tooltip.remove();
+        }
+    } catch (error) {
+        console.error('❌ Error loading user info:', error);
     }
 }
 
-// Utility functions
-function debounce(func, wait) {
-    let timeout;
-    return function executedFunction(...args) {
-        const later = () => {
-            clearTimeout(timeout);
-            func(...args);
-        };
-        clearTimeout(timeout);
-        timeout = setTimeout(later, wait);
-    };
-}
-
-function throttle(func, limit) {
-    let inThrottle;
-    return function() {
-        const args = arguments;
-        const context = this;
-        if (!inThrottle) {
-            func.apply(context, args);
-            inThrottle = true;
-            setTimeout(() => inThrottle = false, limit);
-        }
-    };
-}
-
-// Export functions for global use
-window.addToCart = addToCart;
-window.logout = logout;
-
+// Auto-load user info on all pages
+document.addEventListener('DOMContentLoaded', function() {
+    if (localStorage.getItem('bookverse_token')) {
+        window.loadUserInfo();
+    }
+});

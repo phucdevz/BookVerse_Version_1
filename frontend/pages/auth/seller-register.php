@@ -40,7 +40,7 @@ include __DIR__.'/../../includes/auth-header.php';
         <h1>Đăng ký làm Seller</h1>
         <p style="text-align: center; color: #6b7280; margin-bottom: 2rem;">Bắt đầu bán sách trên Bookverse và kiếm tiền từ đam mê của bạn</p>
         
-        <form id="sellerRegisterForm" class="auth-form" action="seller-register.php" method="POST">
+        <form id="sellerRegisterForm" class="auth-form">
             <div id="sellerRegisterError" class="error-message" style="display: none;"></div>
             
             <!-- Personal Information -->

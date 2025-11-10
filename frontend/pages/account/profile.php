@@ -1,7 +1,11 @@
 <?php 
+// Require user authentication
+require_once __DIR__.'/../../includes/auth-check.php';
+requireAnyRole(['user', 'seller', 'admin']);
+
 $pageTitle='Hồ sơ cá nhân'; 
-$extraCss=['../../assets/css/main.css', '../../assets/css/account.css']; 
-$extraJs=['../../assets/js/main.js', '../../assets/js/api.js', '../../assets/js/pages/profile.js'];
+$extraCss=['assets/css/global.css', 'assets/css/account.css']; 
+$extraJs=['assets/js/config.js', 'assets/js/main.js', 'assets/js/api.js', 'assets/js/account.js'];
 include __DIR__.'/../../includes/header.php'; 
 ?>
 
@@ -236,5 +240,4 @@ include __DIR__.'/../../includes/header.php';
     </div>
 </main>
 
-<?php include __DIR__.'/../../includes/footer.php'; ?>
-<?php include __DIR__.'/../../includes/footer.php'; ?>
+<?php include __DIR__.'/../../includes/footer.php'; ?><?php include __DIR__.'/../../includes/footer.php'; ?>

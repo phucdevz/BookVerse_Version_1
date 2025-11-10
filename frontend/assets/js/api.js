@@ -1,34 +1,69 @@
-// API Configuration
-const API_BASE_URL = 'http://localhost:5000/api';
-
 // API Helper Functions
 class BookverseAPI {
     constructor() {
-        this.baseURL = API_BASE_URL;
-        this.token = localStorage.getItem('bookverse_token');
+        this.config = window.appConfig;
+        this.baseURL = this.config.getApiUrl();
+        this.token = this.getStoredToken();
+        this.requestQueue = [];
+        this.isOnline = navigator.onLine;
+        this.setupOfflineHandling();
+    }
+
+    getStoredToken() {
+        try {
+            return localStorage.getItem('bookverse_token');
+        } catch (error) {
+            console.warn('Cannot access localStorage:', error);
+            return null;
+        }
+    }
+
+    setupOfflineHandling() {
+        window.addEventListener('online', () => {
+            this.isOnline = true;
+            this.processRequestQueue();
+        });
+
+        window.addEventListener('offline', () => {
+            this.isOnline = false;
+        });
     }
 
     // Set authentication token
     setToken(token) {
         this.token = token;
-        localStorage.setItem('bookverse_token', token);
+        try {
+            localStorage.setItem('bookverse_token', token);
+            // Sync cookie for PHP (24h)
+            document.cookie = `bookverse_token=${token}; path=/; max-age=${24 * 60 * 60}`;
+        } catch (error) {
+            console.warn('Cannot persist auth token:', error);
+        }
     }
 
     // Clear authentication token
     clearToken() {
         this.token = null;
-        localStorage.removeItem('bookverse_token');
+        try {
+            localStorage.removeItem('bookverse_token');
+            // Clear cookie
+            document.cookie = 'bookverse_token=; path=/; max-age=0';
+        } catch (error) {
+            console.warn('Cannot clear auth token:', error);
+        }
     }
 
-    // Make API request
+    // Make API request with retry logic and offline support
     async request(endpoint, options = {}) {
         const url = `${this.baseURL}${endpoint}`;
         const config = {
             headers: {
                 'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
                 ...options.headers
             },
-            ...options
+            ...options,
+            timeout: this.config.get('REQUEST_TIMEOUT')
         };
 
         // Add authentication token if available
@@ -36,18 +71,112 @@ class BookverseAPI {
             config.headers.Authorization = `Bearer ${this.token}`;
         }
 
-        try {
-            const response = await fetch(url, config);
-            const data = await response.json();
+        // Add environment headers
+        if (this.config.isDevelopment()) {
+            config.headers['X-Debug-Mode'] = 'true';
+        }
 
-            if (!response.ok) {
-                throw new Error(data.message || 'API request failed');
+        // Handle offline requests
+        if (!this.isOnline && !options.allowOffline) {
+            return this.queueOfflineRequest(url, config);
+        }
+
+        return this.executeRequest(url, config, options);
+    }
+
+    async executeRequest(url, config, options = {}) {
+        let lastError;
+        
+        for (let attempt = 1; attempt <= this.config.get('RETRY_ATTEMPTS'); attempt++) {
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), config.timeout);
+
+                const response = await fetch(url, {
+                    ...config,
+                    signal: controller.signal
+                });
+
+                clearTimeout(timeoutId);
+
+                if (!response.ok) {
+                    const contentType = response.headers.get('content-type') || '';
+                    const errorData = contentType.includes('application/json')
+                        ? await response.json().catch(() => ({}))
+                        : { message: await response.text().catch(() => `HTTP ${response.status}`) };
+                    throw new APIError(
+                        errorData.message || `HTTP ${response.status}`,
+                        response.status,
+                        errorData
+                    );
+                }
+
+                const contentType = response.headers.get('content-type') || '';
+                const data = contentType.includes('application/json')
+                    ? await response.json()
+                    : {};
+                return this.validateResponse(data);
+
+            } catch (error) {
+                lastError = error;
+                
+                if (error.name === 'AbortError') {
+                    throw new APIError('Request timeout', 408);
+                }
+
+                if (attempt < this.config.get('RETRY_ATTEMPTS')) {
+                    const delay = Math.pow(2, attempt) * 1000; // Exponential backoff
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    continue;
+                }
             }
+        }
 
-            return data;
-        } catch (error) {
-            console.error('API Error:', error);
-            throw error;
+        throw lastError;
+    }
+
+    validateResponse(data) {
+        if (!data || typeof data !== 'object') {
+            throw new APIError('Invalid response format', 500);
+        }
+
+        if (data.success === false) {
+            throw new APIError(data.message || 'Request failed', 400, data);
+        }
+
+        return data;
+    }
+
+    queueOfflineRequest(url, config) {
+        return new Promise((resolve, reject) => {
+            this.requestQueue.push({ url, config, resolve, reject });
+            
+            // Show offline notification
+            this.showOfflineNotification();
+            
+            reject(new APIError('No internet connection', 0));
+        });
+    }
+
+    async processRequestQueue() {
+        if (this.requestQueue.length === 0) return;
+
+        const queue = [...this.requestQueue];
+        this.requestQueue = [];
+
+        for (const { url, config, resolve, reject } of queue) {
+            try {
+                const result = await this.executeRequest(url, config);
+                resolve(result);
+            } catch (error) {
+                reject(error);
+            }
+        }
+    }
+
+    showOfflineNotification() {
+        if (this.config.isDevelopment()) {
+            console.warn('Request queued for offline processing');
         }
     }
 
@@ -55,7 +184,9 @@ class BookverseAPI {
     async login(email, password) {
         return this.request('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email, password })
+            body: JSON.stringify({ email, password }),
+            // Force attempt even if navigator.onLine is false
+            allowOffline: true
         });
     }
 
@@ -105,6 +236,52 @@ class BookverseAPI {
         return this.request('/products/featured');
     }
 
+    // Create new product (for sellers)
+    async createProduct(productData) {
+        return this.request('/products', {
+            method: 'POST',
+            body: JSON.stringify(productData)
+        });
+    }
+
+    // Update product (for sellers)
+    async updateProduct(productId, productData) {
+        return this.request(`/products/${productId}`, {
+            method: 'PUT',
+            body: JSON.stringify(productData)
+        });
+    }
+
+    // Delete product (for sellers)
+    async deleteProduct(productId) {
+        return this.request(`/products/${productId}`, {
+            method: 'DELETE'
+        });
+    }
+
+    // Get seller's own products
+    async getSellerProducts(params = {}) {
+        const queryString = new URLSearchParams(params).toString();
+        return this.request(`/products/my-products?${queryString}`);
+    }
+
+    // Upload product images
+    async uploadProductImages(productId, images) {
+        const formData = new FormData();
+        images.forEach((image, index) => {
+            formData.append(`images`, image);
+        });
+
+        return this.request(`/products/${productId}/images`, {
+            method: 'POST',
+            headers: {
+                // Remove Content-Type to let browser set it with boundary
+                'Content-Type': undefined
+            },
+            body: formData
+        });
+    }
+
     async getCategories() {
         return this.request('/products/categories');
     }
@@ -119,6 +296,11 @@ class BookverseAPI {
             method: 'PUT',
             body: JSON.stringify({ profile: profileData })
         });
+    }
+
+    // Seller APIs
+    async getSellerDashboard() {
+        return this.request('/seller/dashboard');
     }
 
     async getSellers(params = {}) {
@@ -151,17 +333,19 @@ class BookverseAPI {
 
     addToCart(product, quantity = 1) {
         const cart = this.getCart();
-        const existingItem = cart.find(item => item.product.id === product.id);
+        const productId = product._id || product.id || product.productId;
+        const existingItem = cart.find(item => item.product.id === productId);
 
         if (existingItem) {
             existingItem.quantity += quantity;
         } else {
             cart.push({
                 product: {
-                    id: product._id,
+                    id: productId,
                     title: product.title,
                     price: product.price,
-                    images: product.images
+                    images: Array.isArray(product.images) ? product.images : [],
+                    author: product.author
                 },
                 quantity: quantity
             });
@@ -232,15 +416,95 @@ class BookverseAPI {
         return new Date(date).toLocaleDateString('vi-VN');
     }
 
-    // Error handling
+    // Enhanced error handling
     handleError(error) {
         console.error('API Error:', error);
         
+        let errorMessage = 'Có lỗi xảy ra. Vui lòng thử lại.';
+        let errorType = 'error';
+
+        if (error instanceof APIError) {
+            errorMessage = error.message;
+            errorType = this.getErrorType(error.status);
+        } else if (error.name === 'NetworkError') {
+            errorMessage = 'Không thể kết nối đến server. Vui lòng kiểm tra kết nối internet.';
+            errorType = 'network';
+        } else if (error.name === 'AbortError') {
+            errorMessage = 'Yêu cầu bị hủy do timeout. Vui lòng thử lại.';
+            errorType = 'timeout';
+        }
+
         // Show user-friendly error message
-        const errorMessage = error.message || 'Có lỗi xảy ra. Vui lòng thử lại.';
+        this.showErrorNotification(errorMessage, errorType);
         
-        // You can implement a toast notification system here
-        alert(errorMessage);
+        // Log error for debugging in development
+        if (this.config.isDevelopment()) {
+            console.error('Full error details:', error);
+        }
+    }
+
+    getErrorType(status) {
+        if (status >= 500) return 'server';
+        if (status === 401) return 'auth';
+        if (status === 403) return 'permission';
+        if (status === 404) return 'notfound';
+        if (status === 429) return 'ratelimit';
+        return 'error';
+    }
+
+    showErrorNotification(message, type = 'error') {
+        // Create notification element
+        const notification = document.createElement('div');
+        notification.className = `api-notification api-notification-${type}`;
+        notification.innerHTML = `
+            <div class="notification-content">
+                <span class="notification-icon">${this.getErrorIcon(type)}</span>
+                <span class="notification-message">${message}</span>
+                <button class="notification-close">&times;</button>
+            </div>
+        `;
+
+        // Add to page
+        document.body.appendChild(notification);
+
+        // Show notification
+        setTimeout(() => notification.classList.add('show'), 100);
+
+        // Auto remove
+        setTimeout(() => {
+            notification.classList.remove('show');
+            setTimeout(() => notification.remove(), 300);
+        }, 5000);
+
+        // Close button
+        notification.querySelector('.notification-close').addEventListener('click', () => {
+            notification.classList.remove('show');
+            setTimeout(() => notification.remove(), 300);
+        });
+    }
+
+    getErrorIcon(type) {
+        const icons = {
+            error: '❌',
+            server: '🔧',
+            auth: '🔐',
+            permission: '🚫',
+            notfound: '🔍',
+            ratelimit: '⏱️',
+            network: '📡',
+            timeout: '⏰'
+        };
+        return icons[type] || icons.error;
+    }
+}
+
+// Custom API Error class
+class APIError extends Error {
+    constructor(message, status = 500, data = null) {
+        super(message);
+        this.name = 'APIError';
+        this.status = status;
+        this.data = data;
     }
 }
 
@@ -254,5 +518,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Export for use in other scripts
 window.BookverseAPI = BookverseAPI;
+window.APIError = APIError;
 window.api = api;
 

@@ -1,9 +1,31 @@
 <?php 
 $pageTitle='Tài khoản ngân hàng - Bookverse'; 
-$extraCss=['../../assets/css/main.css', '../../assets/css/seller.css', '../../assets/css/bank-account.css']; 
-$extraJs=['../../assets/js/main.js', '../../assets/js/pages/bank-account.js'];
+$extraCss=['assets/css/global.css', 'assets/css/seller.css', 'assets/css/bank-account.css']; 
+$extraJs=['assets/js/main.js', 'assets/js/pages/bank-account.js'];
 include '../../includes/header.php'; 
 ?>
+
+<!-- Client-side auth check -->
+<script>
+if (!localStorage.getItem('bookverse_token')) {
+    window.location.href = '../../pages/auth/login.php';
+}
+</script>
+
+<style>
+<?php include __DIR__ . '/../../assets/css/seller.css'; ?>
+<?php include __DIR__ . '/../../assets/css/bank-account.css'; ?>
+</style>
+
+<script>
+<?php include __DIR__ . '/../../assets/js/config.js'; ?>
+</script>
+<script>
+<?php include __DIR__ . '/../../assets/js/main.js'; ?>
+</script>
+<script>
+<?php include __DIR__ . '/../../assets/js/pages/bank-account.js'; ?>
+</script>
 
 <main class="seller-main">
     <div class="container">

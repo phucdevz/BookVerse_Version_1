@@ -365,19 +365,32 @@ class CheckoutManager {
             // Collect final form data
             this.collectFormData();
 
-            // Create order data
+            // Create order data in backend API format
             const orderData = {
-                customer: this.formData.customer,
-                shipping: this.formData.shipping,
-                shippingMethod: this.formData.shippingMethod,
-                paymentMethod: this.formData.paymentMethod,
-                orderNotes: this.formData.orderNotes,
-                items: this.cart,
-                totals: this.calculateTotals()
+                items: this.cart.map(item => ({
+                    product: item.id || item._id,
+                    quantity: item.quantity
+                })),
+                shippingAddress: {
+                    fullName: `${this.formData.customer.firstName} ${this.formData.customer.lastName}`,
+                    phone: this.formData.customer.phone,
+                    email: this.formData.customer.email,
+                    street: this.formData.shipping.address,
+                    city: this.formData.shipping.city,
+                    state: this.formData.shipping.district,
+                    zipCode: '00000',
+                    country: 'Vietnam'
+                },
+                payment: {
+                    method: this.formData.paymentMethod || 'cod'
+                },
+                notes: {
+                    customer: this.formData.orderNotes || ''
+                }
             };
 
             // Submit to API
-            const response = await api.createOrder(orderData);
+            const response = await window.api.createOrder(orderData);
             
             if (response.success) {
                 // Clear cart
@@ -385,7 +398,8 @@ class CheckoutManager {
                 sessionStorage.removeItem('checkout_cart');
                 
                 // Redirect to success page
-                window.location.href = `success.php?orderId=${response.data.orderId}`;
+                const orderId = response.data.order._id || response.data.order.id;
+                window.location.href = `success.php?orderId=${orderId}`;
             } else {
                 throw new Error(response.message || 'Có lỗi xảy ra khi đặt hàng');
             }

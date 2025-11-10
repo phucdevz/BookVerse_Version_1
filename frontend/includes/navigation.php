@@ -148,8 +148,8 @@ function getRelativePath($url, $currentPath) {
             <!-- Logo -->
             <div class="logo">
                 <a href="<?php echo $navConfig['logo']; ?>" aria-label="Bookverse - Trang chủ">
-                    <img src="<?php echo strpos($currentPath, '/pages/') !== false ? '../' : ''; ?>assets/images/logo-text.svg" 
-                         alt="Bookverse Logo" class="logo-img" width="150" height="33">
+                <img src="<?php echo strpos($currentPath, '/pages/') !== false ? '../' : ''; ?>assets/images/logo-text-new.svg" 
+                alt="Bookverse Logo" class="logo-img" width="150" height="40">
                 </a>
             </div>
 

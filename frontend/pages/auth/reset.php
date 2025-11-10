@@ -37,7 +37,7 @@ include __DIR__.'/../../includes/auth-header.php';
             Nhập mã OTP và mật khẩu mới để hoàn tất việc đặt lại
         </p>
         
-        <form id="resetForm" class="auth-form" action="reset.php" method="POST">
+        <form id="resetForm" class="auth-form">
             <div id="resetError" class="error-message" style="display: none;"></div>
             <div id="resetSuccess" class="success-message" style="display: none;"></div>
             

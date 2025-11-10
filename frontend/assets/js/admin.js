@@ -1,737 +1,366 @@
-// Admin Dashboard functionality for Bookverse
+// ========================================
+// BOOKVERSE ADMIN JAVASCRIPT
+// Professional admin dashboard functionality
+// ========================================
 
-class AdminDashboard {
+// Admin API Helper Class
+class AdminAPI {
     constructor() {
-        this.currentTab = 'sellers';
-        this.refreshInterval = null;
-        this.initializeEventListeners();
-        this.loadDashboardData();
-        this.startAutoRefresh();
+        this.baseURL = window.appConfig ? window.appConfig.getApiUrl() + '/admin' : 'http://localhost:5000/api/admin';
+        this.token = this.getStoredToken();
     }
 
-    // Initialize event listeners
-    initializeEventListeners() {
-        // Refresh data button
-        document.getElementById('refreshDataBtn')?.addEventListener('click', () => {
-            this.loadDashboardData();
+    // Get stored token with error handling
+    getStoredToken() {
+        try {
+            return localStorage.getItem('bookverse_token');
+        } catch (error) {
+            console.warn('Cannot access localStorage:', error);
+            return null;
+        }
+    }
+
+    // Set authentication token
+    setToken(token) {
+        this.token = token;
+        try {
+            localStorage.setItem('bookverse_token', token);
+        } catch (error) {
+            console.warn('Cannot store token in localStorage:', error);
+        }
+    }
+
+    // Clear authentication token
+    clearToken() {
+        this.token = null;
+        try {
+            localStorage.removeItem('bookverse_token');
+        } catch (error) {
+            console.warn('Cannot remove token from localStorage:', error);
+        }
+    }
+
+    // Make API request
+    async request(endpoint, options = {}) {
+        const url = `${this.baseURL}${endpoint}`;
+        const config = {
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            },
+            ...options
+        };
+
+        // Add authentication token if available
+        if (this.token) {
+            config.headers.Authorization = `Bearer ${this.token}`;
+        }
+
+        try {
+            const response = await fetch(url, config);
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || 'API request failed');
+            }
+
+            return data;
+        } catch (error) {
+            console.error('Admin API Error:', error);
+            throw error;
+        }
+    }
+
+    // Dashboard APIs
+    async getDashboardStats() {
+        return this.request('/dashboard/stats');
+    }
+
+    async getDashboardRevenue(timeRange = '30d') {
+        return this.request(`/dashboard/revenue?range=${timeRange}`);
+    }
+
+    async getDashboardOrders(timeRange = '30d') {
+        return this.request(`/dashboard/orders?range=${timeRange}`);
+    }
+
+    async getDashboardActivity() {
+        return this.request('/dashboard/activity');
+    }
+
+    async getDashboardPending() {
+        return this.request('/dashboard/pending');
+    }
+
+    async getDashboardHealth() {
+        return this.request('/dashboard/health');
+    }
+
+    async exportAnalytics(timeRange = '30d') {
+        return this.request(`/analytics/export?range=${timeRange}`, {
+            method: 'GET',
+            responseType: 'blob'
         });
+    }
 
-        // Export report button
-        document.getElementById('exportReportBtn')?.addEventListener('click', () => {
-            this.exportReport();
-        });
+    // Orders Management APIs
+    async getOrders(params = {}) {
+        const queryString = new URLSearchParams(params).toString();
+        return this.request(`/orders?${queryString}`);
+    }
 
-        // Approval tabs
-        document.querySelectorAll('.tab-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                this.switchApprovalTab(e.target.dataset.type);
-            });
-        });
+    async getOrder(orderId) {
+        return this.request(`/orders/${orderId}`);
+    }
 
-        // System status refresh
-        document.getElementById('refreshSystemStatus')?.addEventListener('click', () => {
-            this.loadSystemHealth();
-        });
-
-        // Modal close buttons
-        document.getElementById('closeApprovalModal')?.addEventListener('click', () => {
-            this.closeApprovalModal();
-        });
-
-        document.getElementById('closeAlertModal')?.addEventListener('click', () => {
-            this.closeAlertModal();
-        });
-
-        // Approval actions
-        document.getElementById('approveRequest')?.addEventListener('click', () => {
-            this.approveRequest();
-        });
-
-        document.getElementById('rejectApproval')?.addEventListener('click', () => {
-            this.rejectRequest();
-        });
-
-        // Alert dismiss
-        document.getElementById('dismissAlert')?.addEventListener('click', () => {
-            this.dismissAlert();
-        });
-
-        // Close modals on outside click
-        document.getElementById('approvalModal')?.addEventListener('click', (e) => {
-            if (e.target.id === 'approvalModal') {
-                this.closeApprovalModal();
-            }
-        });
-
-        document.getElementById('alertModal')?.addEventListener('click', (e) => {
-            if (e.target.id === 'alertModal') {
-                this.closeAlertModal();
-            }
+    async updateOrderStatus(orderId, status, note = '') {
+        return this.request(`/orders/${orderId}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status, note })
         });
     }
 
-    // Load dashboard data
-    async loadDashboardData() {
-        try {
-            this.showLoadingState();
-            
-            // Load all dashboard data in parallel
-            await Promise.all([
-                this.loadSystemOverview(),
-                this.loadRecentActivity(),
-                this.loadPendingApprovals(),
-                this.loadSystemHealth(),
-                this.loadQuickStats(),
-                this.loadTopSellers(),
-                this.loadRecentReviews(),
-                this.loadSystemAlerts()
-            ]);
-            
-            this.hideLoadingState();
-        } catch (error) {
-            console.error('Error loading dashboard data:', error);
-            this.showToast('Không thể tải dữ liệu dashboard', 'error');
-            this.hideLoadingState();
-        }
-    }
-
-    // Load system overview stats
-    async loadSystemOverview() {
-        try {
-            const response = await api.getAdminStats();
-            if (response.success) {
-                const stats = response.data;
-                
-                // Update overview cards
-                this.updateStatCard('totalUsers', stats.totalUsers, stats.usersGrowth);
-                this.updateStatCard('totalSellers', stats.totalSellers, stats.sellersGrowth);
-                this.updateStatCard('totalProducts', stats.totalProducts, stats.productsGrowth);
-                this.updateStatCard('totalOrders', stats.totalOrders, stats.ordersGrowth);
-                this.updateStatCard('totalRevenue', this.formatPrice(stats.totalRevenue), stats.revenueGrowth);
-                this.updateStatCard('averageRating', stats.averageRating?.toFixed(1) || '0.0', '0%');
-            }
-        } catch (error) {
-            console.error('Error loading system overview:', error);
-        }
-    }
-
-    // Update stat card
-    updateStatCard(elementId, value, growth) {
-        const element = document.getElementById(elementId);
-        if (element) {
-            element.textContent = value;
-        }
-        
-        const growthElement = document.getElementById(elementId.replace('total', '').replace('average', '') + 'Growth');
-        if (growthElement) {
-            growthElement.textContent = growth;
-        }
-    }
-
-    // Load recent activity
-    async loadRecentActivity() {
-        try {
-            const response = await api.getAdminActivity({ limit: 10 });
-            if (response.success) {
-                this.displayRecentActivity(response.data.activities);
-            }
-        } catch (error) {
-            console.error('Error loading recent activity:', error);
-        }
-    }
-
-    // Display recent activity
-    displayRecentActivity(activities) {
-        const container = document.getElementById('recentActivity');
-        if (!container) return;
-
-        if (activities.length === 0) {
-            container.innerHTML = '<p class="text-center">Không có hoạt động nào</p>';
-            return;
-        }
-
-        const activitiesHTML = activities.map(activity => `
-            <div class="activity-item">
-                <div class="activity-icon ${activity.type}">
-                    ${this.getActivityIcon(activity.type)}
-                </div>
-                <div class="activity-content">
-                    <div class="activity-title">${this.escapeHtml(activity.title)}</div>
-                    <div class="activity-description">${this.escapeHtml(activity.description)}</div>
-                </div>
-                <div class="activity-time">${this.formatTime(activity.createdAt)}</div>
-            </div>
-        `).join('');
-
-        container.innerHTML = activitiesHTML;
-    }
-
-    // Load pending approvals
-    async loadPendingApprovals() {
-        try {
-            const response = await api.getPendingApprovals({ type: this.currentTab });
-            if (response.success) {
-                this.displayPendingApprovals(response.data.approvals);
-            }
-        } catch (error) {
-            console.error('Error loading pending approvals:', error);
-        }
-    }
-
-    // Display pending approvals
-    displayPendingApprovals(approvals) {
-        const container = document.getElementById('pendingApprovals');
-        if (!container) return;
-
-        if (approvals.length === 0) {
-            container.innerHTML = '<p class="text-center">Không có yêu cầu chờ duyệt</p>';
-            return;
-        }
-
-        const approvalsHTML = approvals.map(approval => `
-            <div class="approval-item" data-id="${approval._id}">
-                <div class="approval-info">
-                    <div class="approval-title">${this.escapeHtml(approval.title)}</div>
-                    <div class="approval-description">${this.escapeHtml(approval.description)}</div>
-                    <div class="approval-meta">
-                        <span>Người gửi: ${this.escapeHtml(approval.user.name)}</span>
-                        <span>Ngày: ${this.formatDate(approval.createdAt)}</span>
-                    </div>
-                </div>
-                <div class="approval-actions">
-                    <button class="btn btn-outline btn-sm" onclick="adminDashboard.viewApproval('${approval._id}')">
-                        Xem
-                    </button>
-                </div>
-            </div>
-        `).join('');
-
-        container.innerHTML = approvalsHTML;
-    }
-
-    // Load system health
-    async loadSystemHealth() {
-        try {
-            const response = await api.getSystemHealth();
-            if (response.success) {
-                this.displaySystemHealth(response.data.health);
-            }
-        } catch (error) {
-            console.error('Error loading system health:', error);
-        }
-    }
-
-    // Display system health
-    displaySystemHealth(health) {
-        const container = document.getElementById('systemHealth');
-        if (!container) return;
-
-        const healthHTML = health.map(item => `
-            <div class="health-item">
-                <div class="health-info">
-                    <div class="health-icon ${item.status}">
-                        ${this.getHealthIcon(item.status)}
-                    </div>
-                    <div class="health-details">
-                        <h4>${this.escapeHtml(item.name)}</h4>
-                        <p>${this.escapeHtml(item.description)}</p>
-                    </div>
-                </div>
-                <div class="health-status">
-                    <span class="status-indicator ${item.status}"></span>
-                    <span>${this.getStatusText(item.status)}</span>
-                </div>
-            </div>
-        `).join('');
-
-        container.innerHTML = healthHTML;
-    }
-
-    // Load quick stats
-    async loadQuickStats() {
-        try {
-            const response = await api.getAdminQuickStats();
-            if (response.success) {
-                const stats = response.data;
-                
-                document.getElementById('todayStats').textContent = stats.today || 0;
-                document.getElementById('weekStats').textContent = stats.week || 0;
-                document.getElementById('monthStats').textContent = stats.month || 0;
-            }
-        } catch (error) {
-            console.error('Error loading quick stats:', error);
-        }
-    }
-
-    // Load top sellers
-    async loadTopSellers() {
-        try {
-            const response = await api.getTopSellers({ limit: 5 });
-            if (response.success) {
-                this.displayTopSellers(response.data.sellers);
-            }
-        } catch (error) {
-            console.error('Error loading top sellers:', error);
-        }
-    }
-
-    // Display top sellers
-    displayTopSellers(sellers) {
-        const container = document.getElementById('topSellers');
-        if (!container) return;
-
-        if (sellers.length === 0) {
-            container.innerHTML = '<p class="text-center">Chưa có người bán nào</p>';
-            return;
-        }
-
-        const sellersHTML = sellers.map(seller => `
-            <div class="seller-item">
-                <img src="${seller.avatar || 'https://via.placeholder.com/40'}" 
-                     alt="${this.escapeHtml(seller.name)}" 
-                     class="seller-avatar">
-                <div class="seller-info">
-                    <div class="seller-name">${this.escapeHtml(seller.name)}</div>
-                    <div class="seller-stats">
-                        Doanh thu: ${this.formatPrice(seller.revenue)} | 
-                        Sản phẩm: ${seller.productCount}
-                    </div>
-                </div>
-                <div class="seller-rating">
-                    ⭐ ${seller.rating?.toFixed(1) || '0.0'}
-                </div>
-            </div>
-        `).join('');
-
-        container.innerHTML = sellersHTML;
-    }
-
-    // Load recent reviews
-    async loadRecentReviews() {
-        try {
-            const response = await api.getAdminReviews({ limit: 5 });
-            if (response.success) {
-                this.displayRecentReviews(response.data.reviews);
-            }
-        } catch (error) {
-            console.error('Error loading recent reviews:', error);
-        }
-    }
-
-    // Display recent reviews
-    displayRecentReviews(reviews) {
-        const container = document.getElementById('recentReviews');
-        if (!container) return;
-
-        if (reviews.length === 0) {
-            container.innerHTML = '<p class="text-center">Chưa có đánh giá nào</p>';
-            return;
-        }
-
-        const reviewsHTML = reviews.map(review => `
-            <div class="review-item">
-                <div class="review-header">
-                    <span class="review-customer">${this.escapeHtml(review.customer.name)}</span>
-                    <div class="review-rating">${this.generateStars(review.rating)}</div>
-                </div>
-                <div class="review-text">${this.escapeHtml(review.comment)}</div>
-                <div class="review-product">Sản phẩm: ${this.escapeHtml(review.product.title)}</div>
-            </div>
-        `).join('');
-
-        container.innerHTML = reviewsHTML;
-    }
-
-    // Load system alerts
-    async loadSystemAlerts() {
-        try {
-            const response = await api.getSystemAlerts();
-            if (response.success) {
-                this.displaySystemAlerts(response.data.alerts);
-            }
-        } catch (error) {
-            console.error('Error loading system alerts:', error);
-        }
-    }
-
-    // Display system alerts
-    displaySystemAlerts(alerts) {
-        const container = document.getElementById('systemAlerts');
-        if (!container) return;
-
-        if (alerts.length === 0) {
-            container.innerHTML = '<p class="text-center">Không có cảnh báo nào</p>';
-            return;
-        }
-
-        const alertsHTML = alerts.map(alert => `
-            <div class="alert-item ${alert.type}" onclick="adminDashboard.showAlert('${alert._id}')">
-                <div class="alert-icon">${this.getAlertIcon(alert.type)}</div>
-                <div class="alert-content">
-                    <div class="alert-title">${this.escapeHtml(alert.title)}</div>
-                    <div class="alert-description">${this.escapeHtml(alert.description)}</div>
-                </div>
-			</div>
-        `).join('');
-
-        container.innerHTML = alertsHTML;
-    }
-
-    // Switch approval tab
-    switchApprovalTab(type) {
-        this.currentTab = type;
-        
-        // Update tab buttons
-        document.querySelectorAll('.tab-btn').forEach(btn => {
-            btn.classList.remove('active');
+    async bulkUpdateOrderStatus(orderIds, status, note = '') {
+        return this.request('/orders/bulk-status', {
+            method: 'PATCH',
+            body: JSON.stringify({ orderIds, status, note })
         });
-        document.querySelector(`[data-type="${type}"]`).classList.add('active');
-        
-        // Reload approvals
-        this.loadPendingApprovals();
     }
 
-    // View approval details
-    async viewApproval(approvalId) {
-        try {
-            const response = await api.getApprovalDetails(approvalId);
-            if (response.success) {
-                this.showApprovalModal(response.data.approval);
-            }
-        } catch (error) {
-            console.error('Error loading approval details:', error);
-            this.showToast('Không thể tải chi tiết yêu cầu', 'error');
-        }
+    async exportOrders(params = {}) {
+        const queryString = new URLSearchParams(params).toString();
+        return this.request(`/orders/export?${queryString}`, {
+            method: 'GET',
+            responseType: 'blob'
+        });
     }
 
-    // Show approval modal
-    showApprovalModal(approval) {
-        const modal = document.getElementById('approvalModal');
-        const title = document.getElementById('approvalModalTitle');
-        const body = document.getElementById('approvalModalBody');
-        
-        title.textContent = `Duyệt ${approval.type === 'seller' ? 'người bán' : 'sản phẩm'}`;
-        body.innerHTML = `
-            <div class="approval-details">
-                <h4>${this.escapeHtml(approval.title)}</h4>
-                <p>${this.escapeHtml(approval.description)}</p>
-                <div class="approval-meta">
-                    <p><strong>Người gửi:</strong> ${this.escapeHtml(approval.user.name)}</p>
-                    <p><strong>Email:</strong> ${this.escapeHtml(approval.user.email)}</p>
-                    <p><strong>Ngày gửi:</strong> ${this.formatDate(approval.createdAt)}</p>
-                </div>
-                ${approval.documents ? `
-                    <div class="approval-documents">
-                        <h5>Tài liệu đính kèm:</h5>
-                        ${approval.documents.map(doc => `
-                            <a href="${doc.url}" target="_blank" class="document-link">
-                                📄 ${doc.name}
-                            </a>
-                        `).join('')}
-                    </div>
-                ` : ''}
-				</div>
-        `;
-        
-        modal.style.display = 'block';
-        this.currentApprovalId = approval._id;
+    // Settings APIs
+    async getSettings() {
+        return this.request('/settings');
     }
 
-    // Close approval modal
-    closeApprovalModal() {
-        document.getElementById('approvalModal').style.display = 'none';
-        this.currentApprovalId = null;
+    async updateSettings(settings) {
+        return this.request('/settings', {
+            method: 'PUT',
+            body: JSON.stringify(settings)
+        });
     }
 
-    // Approve request
-    async approveRequest() {
-        if (!this.currentApprovalId) return;
-        
-        try {
-            const response = await api.approveRequest(this.currentApprovalId, { approved: true });
-            if (response.success) {
-                this.showToast('Duyệt yêu cầu thành công', 'success');
-                this.closeApprovalModal();
-                this.loadPendingApprovals();
-            } else {
-                throw new Error(response.message || 'Có lỗi xảy ra');
-            }
-        } catch (error) {
-            console.error('Error approving request:', error);
-            this.showToast(error.message || 'Không thể duyệt yêu cầu', 'error');
-        }
+    async testEmailConnection() {
+        return this.request('/settings/test-email', {
+            method: 'POST'
+        });
     }
 
-    // Reject request
-    async rejectRequest() {
-        if (!this.currentApprovalId) return;
-        
-        const reason = prompt('Lý do từ chối:');
-        if (!reason) return;
-        
-        try {
-            const response = await api.approveRequest(this.currentApprovalId, { 
-                approved: false, 
-                reason: reason 
-            });
-            if (response.success) {
-                this.showToast('Từ chối yêu cầu thành công', 'success');
-                this.closeApprovalModal();
-                this.loadPendingApprovals();
-            } else {
-                throw new Error(response.message || 'Có lỗi xảy ra');
-            }
-        } catch (error) {
-            console.error('Error rejecting request:', error);
-            this.showToast(error.message || 'Không thể từ chối yêu cầu', 'error');
-        }
+    async clearCache() {
+        return this.request('/settings/clear-cache', {
+            method: 'POST'
+        });
     }
 
-    // Show alert details
-    async showAlert(alertId) {
-        try {
-            const response = await api.getAlertDetails(alertId);
-            if (response.success) {
-                this.showAlertModal(response.data.alert);
-            }
-        } catch (error) {
-            console.error('Error loading alert details:', error);
-            this.showToast('Không thể tải chi tiết cảnh báo', 'error');
-        }
+    async clearOldLogs() {
+        return this.request('/settings/clear-logs', {
+            method: 'POST'
+        });
     }
 
-    // Show alert modal
-    showAlertModal(alert) {
-        const modal = document.getElementById('alertModal');
-        const body = document.getElementById('alertModalBody');
-        
-        body.innerHTML = `
-            <div class="alert-details">
-                <h4>${this.escapeHtml(alert.title)}</h4>
-                <p>${this.escapeHtml(alert.description)}</p>
-                <div class="alert-meta">
-                    <p><strong>Mức độ:</strong> ${this.getAlertLevelText(alert.level)}</p>
-                    <p><strong>Thời gian:</strong> ${this.formatDate(alert.createdAt)}</p>
-                    ${alert.solution ? `<p><strong>Giải pháp:</strong> ${this.escapeHtml(alert.solution)}</p>` : ''}
-                </div>
-            </div>
-        `;
-        
-        modal.style.display = 'block';
-        this.currentAlertId = alert._id;
+    async optimizeDatabase() {
+        return this.request('/settings/optimize-db', {
+            method: 'POST'
+        });
     }
 
-    // Close alert modal
-    closeAlertModal() {
-        document.getElementById('alertModal').style.display = 'none';
-        this.currentAlertId = null;
+    async toggleMaintenanceMode(enabled, message = '') {
+        return this.request('/settings/maintenance', {
+            method: 'POST',
+            body: JSON.stringify({ enabled, message })
+        });
     }
 
-    // Dismiss alert
-    async dismissAlert() {
-        if (!this.currentAlertId) return;
-        
-        try {
-            const response = await api.dismissAlert(this.currentAlertId);
-            if (response.success) {
-                this.showToast('Đã bỏ qua cảnh báo', 'success');
-                this.closeAlertModal();
-                this.loadSystemAlerts();
-            } else {
-                throw new Error(response.message || 'Có lỗi xảy ra');
-            }
-        } catch (error) {
-            console.error('Error dismissing alert:', error);
-            this.showToast(error.message || 'Không thể bỏ qua cảnh báo', 'error');
-        }
+    // Users Management APIs
+    async getUsers(params = {}) {
+        const queryString = new URLSearchParams(params).toString();
+        return this.request(`/users?${queryString}`);
     }
 
-    // Export report
-    async exportReport() {
-        try {
-            const response = await api.exportAdminReport();
-            if (response.success) {
-                // Create download link
-                const link = document.createElement('a');
-                link.href = response.data.downloadUrl;
-                link.download = `admin-report-${new Date().toISOString().split('T')[0]}.pdf`;
-                link.click();
-                
-                this.showToast('Xuất báo cáo thành công', 'success');
-            } else {
-                throw new Error(response.message || 'Có lỗi xảy ra');
-            }
-        } catch (error) {
-            console.error('Error exporting report:', error);
-            this.showToast(error.message || 'Không thể xuất báo cáo', 'error');
-        }
+    async getUser(userId) {
+        return this.request(`/users/${userId}`);
     }
 
-    // Start auto refresh
-    startAutoRefresh() {
-        // Refresh data every 5 minutes
-        this.refreshInterval = setInterval(() => {
-            this.loadDashboardData();
-        }, 5 * 60 * 1000);
+    async createUser(userData) {
+        return this.request('/users', {
+            method: 'POST',
+            body: JSON.stringify(userData)
+        });
     }
 
-    // Stop auto refresh
-    stopAutoRefresh() {
-        if (this.refreshInterval) {
-            clearInterval(this.refreshInterval);
-            this.refreshInterval = null;
-        }
+    async updateUser(userId, userData) {
+        return this.request(`/users/${userId}`, {
+            method: 'PUT',
+            body: JSON.stringify(userData)
+        });
     }
 
-    // Show loading state
-    showLoadingState() {
-        // Add loading overlay to dashboard
-        const overlay = document.createElement('div');
-        overlay.id = 'dashboardLoading';
-        overlay.className = 'loading-overlay';
-        overlay.innerHTML = `
-            <div class="loading-spinner"></div>
-            <p>Đang tải dữ liệu...</p>
-        `;
-        document.querySelector('.admin-dashboard').appendChild(overlay);
+    async deleteUser(userId) {
+        return this.request(`/users/${userId}`, {
+            method: 'DELETE'
+        });
     }
 
-    // Hide loading state
-    hideLoadingState() {
-        const overlay = document.getElementById('dashboardLoading');
-        if (overlay) {
-            overlay.remove();
-        }
+    async activateUser(userId) {
+        return this.request(`/users/${userId}/activate`, {
+            method: 'PUT'
+        });
+    }
+
+    async deactivateUser(userId) {
+        return this.request(`/users/${userId}/deactivate`, {
+            method: 'PUT'
+        });
+    }
+
+    async bulkUserAction(action, userIds) {
+        return this.request('/users/bulk', {
+            method: 'PUT',
+            body: JSON.stringify({
+                action: action,
+                userIds: userIds
+            })
+        });
+    }
+
+    async approveSeller(userId, approved = true) {
+        return this.request(`/sellers/${userId}/approve`, {
+            method: 'PUT',
+            body: JSON.stringify({ approved })
+        });
+    }
+
+    // Products Management APIs
+    async getProducts(params = {}) {
+        const queryString = new URLSearchParams(params).toString();
+        return this.request(`/admin/products?${queryString}`);
+    }
+
+    async getProduct(productId) {
+        return this.request(`/admin/products/${productId}`);
+    }
+
+    async approveProduct(productId) {
+        return this.request(`/admin/products/${productId}/approve`, {
+            method: 'PUT'
+        });
+    }
+
+    async rejectProduct(productId, reason) {
+        return this.request(`/admin/products/${productId}/reject`, {
+            method: 'PUT',
+            body: JSON.stringify({ reason })
+        });
+    }
+
+    async updateProductStatus(productId, status) {
+        return this.request(`/admin/products/${productId}/status`, {
+            method: 'PUT',
+            body: JSON.stringify({ status })
+        });
+    }
+
+    // Analytics APIs
+    async getAnalytics(period = '30d') {
+        return this.request(`/analytics?period=${period}`);
+    }
+
+    async getRevenueAnalytics(period = '30d') {
+        return this.request(`/analytics/revenue?period=${period}`);
+    }
+
+    async getUserAnalytics(period = '30d') {
+        return this.request(`/analytics/users?period=${period}`);
+    }
+
+    async getProductAnalytics(period = '30d') {
+        return this.request(`/analytics/products?period=${period}`);
+    }
+
+    // System Management APIs
+    async getSystemHealth() {
+        return this.request('/system/health');
+    }
+
+    async getSystemStats() {
+        return this.request('/system/stats');
     }
 
     // Utility functions
-    formatPrice(price) {
+    formatCurrency(amount) {
         return new Intl.NumberFormat('vi-VN', {
             style: 'currency',
             currency: 'VND'
-        }).format(price);
+        }).format(amount);
     }
 
-    formatDate(dateString) {
-        const date = new Date(dateString);
-        return date.toLocaleDateString('vi-VN', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit'
-        });
+    formatDate(date) {
+        return new Date(date).toLocaleDateString('vi-VN');
     }
 
-    formatTime(dateString) {
-        const date = new Date(dateString);
+    formatDateTime(date) {
+        return new Date(date).toLocaleString('vi-VN');
+    }
+
+    formatTimeAgo(date) {
         const now = new Date();
-        const diffMs = now - date;
-        const diffMins = Math.floor(diffMs / 60000);
-        const diffHours = Math.floor(diffMins / 60);
-        const diffDays = Math.floor(diffHours / 24);
-
-        if (diffMins < 1) return 'Vừa xong';
-        if (diffMins < 60) return `${diffMins} phút trước`;
-        if (diffHours < 24) return `${diffHours} giờ trước`;
-        return `${diffDays} ngày trước`;
-    }
-
-    generateStars(rating) {
-        const fullStars = Math.floor(rating);
-        const hasHalfStar = rating % 1 >= 0.5;
-        const emptyStars = 5 - fullStars - (hasHalfStar ? 1 : 0);
+        const activityDate = new Date(date);
+        const diffInSeconds = Math.floor((now - activityDate) / 1000);
         
-        return '★'.repeat(fullStars) + 
-               (hasHalfStar ? '☆' : '') + 
-               '☆'.repeat(emptyStars);
+        if (diffInSeconds < 60) return 'Vừa xong';
+        if (diffInSeconds < 3600) return `${Math.floor(diffInSeconds / 60)} phút trước`;
+        if (diffInSeconds < 86400) return `${Math.floor(diffInSeconds / 3600)} giờ trước`;
+        return `${Math.floor(diffInSeconds / 86400)} ngày trước`;
     }
 
-    getActivityIcon(type) {
-        const icons = {
-            user: '👤',
-            seller: '🏪',
-            product: '📦',
-            order: '🛒',
-            review: '⭐',
-            system: '⚙️'
-        };
-        return icons[type] || '📋';
+    // Error handling
+    handleError(error) {
+        console.error('Admin API Error:', error);
+        
+        const errorMessage = error.message || 'Có lỗi xảy ra. Vui lòng thử lại.';
+        
+        // Show user-friendly error message
+        this.showToast(errorMessage, 'error');
     }
 
-    getHealthIcon(status) {
-        const icons = {
-            healthy: '✅',
-            warning: '⚠️',
-            error: '❌'
-        };
-        return icons[status] || '❓';
-    }
-
-    getStatusText(status) {
-        const texts = {
-            healthy: 'Bình thường',
-            warning: 'Cảnh báo',
-            error: 'Lỗi'
-        };
-        return texts[status] || status;
-    }
-
-    getAlertIcon(type) {
-        const icons = {
-            info: 'ℹ️',
-            warning: '⚠️',
-            error: '❌',
-            success: '✅'
-        };
-        return icons[type] || '📋';
-    }
-
-    getAlertLevelText(level) {
-        const levels = {
-            low: 'Thấp',
-            medium: 'Trung bình',
-            high: 'Cao',
-            critical: 'Nghiêm trọng'
-        };
-        return levels[level] || level;
-    }
-
-    escapeHtml(text) {
-        const div = document.createElement('div');
-        div.textContent = text;
-        return div.innerHTML;
-    }
-
+    // Toast notification system
     showToast(message, type = 'info') {
-        // Create toast element
         const toast = document.createElement('div');
         toast.className = `toast toast-${type}`;
         toast.innerHTML = `
             <div class="toast-content">
                 <span class="toast-icon">${this.getToastIcon(type)}</span>
                 <span class="toast-message">${message}</span>
+                <button class="toast-close" onclick="this.parentElement.parentElement.remove()">×</button>
             </div>
-            <button class="toast-close">&times;</button>
         `;
 
-        // Add to page
-        document.body.appendChild(toast);
+        const container = document.getElementById('toastContainer') || this.createToastContainer();
+        container.appendChild(toast);
 
-        // Show toast
-        setTimeout(() => toast.classList.add('show'), 100);
+        setTimeout(() => {
+            toast.classList.add('show');
+        }, 100);
 
-        // Auto remove
         setTimeout(() => {
             toast.classList.remove('show');
             setTimeout(() => toast.remove(), 300);
         }, 3000);
+    }
 
-        // Close button
-        toast.querySelector('.toast-close').addEventListener('click', () => {
-            toast.classList.remove('show');
-            setTimeout(() => toast.remove(), 300);
-        });
+    createToastContainer() {
+        const container = document.createElement('div');
+        container.id = 'toastContainer';
+        container.className = 'toast-container';
+        document.body.appendChild(container);
+        return container;
     }
 
     getToastIcon(type) {
@@ -745,10 +374,793 @@ class AdminDashboard {
     }
 }
 
-// Initialize admin dashboard when DOM is loaded
-document.addEventListener('DOMContentLoaded', () => {
-    window.adminDashboard = new AdminDashboard();
+// Create global admin API instance
+const adminAPI = new AdminAPI();
+
+// Export for use in other scripts
+window.AdminAPI = AdminAPI;
+window.adminAPI = adminAPI;
+
+// Global utility functions
+window.showLoading = function() {
+    const overlay = document.getElementById('loadingOverlay');
+    if (overlay) {
+        overlay.style.display = 'flex';
+    }
+};
+
+window.hideLoading = function() {
+    const overlay = document.getElementById('loadingOverlay');
+    if (overlay) {
+        overlay.style.display = 'none';
+    }
+};
+
+window.showToast = function(message, type = 'info') {
+    adminAPI.showToast(message, type);
+};
+
+// Orders Management Functions
+class OrdersManager {
+    constructor() {
+        this.selectedOrders = new Set();
+        this.currentPage = 1;
+        this.itemsPerPage = 10;
+        this.filters = {};
+        this.initializeEventListeners();
+    }
+
+    initializeEventListeners() {
+        // Search and filters
+        const searchInput = document.getElementById('searchInput');
+        if (searchInput) {
+            searchInput.addEventListener('input', (e) => {
+                this.filters.search = e.target.value;
+                this.loadOrders();
+            });
+        }
+
+        const statusFilter = document.getElementById('statusFilter');
+        if (statusFilter) {
+            statusFilter.addEventListener('change', (e) => {
+                this.filters.status = e.target.value;
+                this.loadOrders();
+            });
+        }
+
+        // Global functions
+        window.clearFilters = () => this.clearFilters();
+        window.applyFilters = () => this.applyFilters();
+        window.refreshOrders = () => this.loadOrders();
+        window.exportOrders = () => this.exportOrders();
+        window.showBulkActions = () => this.showBulkActions();
+        window.toggleSelectAll = () => this.toggleSelectAll();
+        window.viewOrderDetail = (orderId) => this.viewOrderDetail(orderId);
+        window.updateOrderStatus = () => this.updateOrderStatus();
+        window.bulkUpdateStatus = (status) => this.bulkUpdateStatus(status);
+        window.closeOrderDetail = () => this.closeOrderDetail();
+        window.closeBulkActions = () => this.closeBulkActions();
+    }
+
+    async loadOrders() {
+        try {
+            const params = {
+                page: this.currentPage,
+                limit: this.itemsPerPage,
+                ...this.filters
+            };
+
+            const response = await adminAPI.getOrders(params);
+            this.displayOrders(response.data.orders);
+            this.updatePagination(response.data.pagination);
+            this.updateStats(response.data.stats);
+        } catch (error) {
+            console.error('Error loading orders:', error);
+            this.showError('Không thể tải danh sách đơn hàng');
+        }
+    }
+
+    displayOrders(orders) {
+        const tbody = document.getElementById('ordersTableBody');
+        if (!tbody) return;
+
+        tbody.innerHTML = orders.map(order => `
+            <tr>
+                <td>
+                    <input type="checkbox" class="order-checkbox" value="${order._id}" 
+                           onchange="ordersManager.toggleOrderSelection('${order._id}')">
+                </td>
+                <td>
+                    <a href="#" class="order-number" onclick="viewOrderDetail('${order._id}')">
+                        ${order.orderNumber}
+                    </a>
+                </td>
+                <td>
+                    <div class="customer-info">
+                        <div class="customer-name">${this.escapeHtml(order.customer.name)}</div>
+                        <div class="customer-email">${this.escapeHtml(order.customer.email)}</div>
+                    </div>
+                </td>
+                <td>
+                    <div class="products-preview">
+                        ${order.items.slice(0, 2).map(item => `
+                            <div class="product-item">
+                                <span class="product-quantity">${item.quantity}</span>
+                                ${this.escapeHtml(item.product.title)}
+                            </div>
+                        `).join('')}
+                        ${order.items.length > 2 ? `<div class="product-item">+${order.items.length - 2} sản phẩm khác</div>` : ''}
+                    </div>
+                </td>
+                <td class="order-total">${this.formatCurrency(order.totalAmount)}</td>
+                <td>
+                    <span class="status-badge status-${order.status}">
+                        ${this.getStatusText(order.status)}
+                    </span>
+                </td>
+                <td>${this.formatDate(order.createdAt)}</td>
+                <td>
+                    <div class="action-buttons">
+                        <button class="action-btn view" onclick="viewOrderDetail('${order._id}')" title="Xem chi tiết">
+                            👁️
+                        </button>
+                        <button class="action-btn edit" onclick="editOrder('${order._id}')" title="Chỉnh sửa">
+                            ✏️
+                        </button>
+                        <button class="action-btn delete" onclick="deleteOrder('${order._id}')" title="Xóa">
+                            🗑️
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    updatePagination(pagination) {
+        const info = document.getElementById('paginationInfo');
+        const controls = document.getElementById('paginationControls');
+        
+        if (info) {
+            info.textContent = `Hiển thị ${pagination.start}-${pagination.end} của ${pagination.total} đơn hàng`;
+        }
+
+        if (controls) {
+            controls.innerHTML = this.generatePaginationHTML(pagination);
+        }
+    }
+
+    updateStats(stats) {
+        const pendingEl = document.getElementById('pendingOrders');
+        const processingEl = document.getElementById('processingOrders');
+        const shippedEl = document.getElementById('shippedOrders');
+        const completedEl = document.getElementById('completedOrders');
+        const cancelledEl = document.getElementById('cancelledOrders');
+
+        if (pendingEl) pendingEl.textContent = stats.pending || 0;
+        if (processingEl) processingEl.textContent = stats.processing || 0;
+        if (shippedEl) shippedEl.textContent = stats.shipped || 0;
+        if (completedEl) completedEl.textContent = stats.completed || 0;
+        if (cancelledEl) cancelledEl.textContent = stats.cancelled || 0;
+    }
+
+    generatePaginationHTML(pagination) {
+        let html = '';
+        
+        // Previous button
+        html += `<button class="pagination-btn" ${pagination.currentPage === 1 ? 'disabled' : ''} 
+                 onclick="ordersManager.goToPage(${pagination.currentPage - 1})">‹</button>`;
+        
+        // Page numbers
+        for (let i = Math.max(1, pagination.currentPage - 2); i <= Math.min(pagination.totalPages, pagination.currentPage + 2); i++) {
+            html += `<button class="pagination-btn ${i === pagination.currentPage ? 'active' : ''}" 
+                     onclick="ordersManager.goToPage(${i})">${i}</button>`;
+        }
+        
+        // Next button
+        html += `<button class="pagination-btn" ${pagination.currentPage === pagination.totalPages ? 'disabled' : ''} 
+                 onclick="ordersManager.goToPage(${pagination.currentPage + 1})">›</button>`;
+        
+        return html;
+    }
+
+    goToPage(page) {
+        this.currentPage = page;
+        this.loadOrders();
+    }
+
+    toggleOrderSelection(orderId) {
+        if (this.selectedOrders.has(orderId)) {
+            this.selectedOrders.delete(orderId);
+        } else {
+            this.selectedOrders.add(orderId);
+        }
+        this.updateSelectAllCheckbox();
+    }
+
+    toggleSelectAll() {
+        const selectAllCheckbox = document.getElementById('selectAll');
+        const orderCheckboxes = document.querySelectorAll('.order-checkbox');
+        
+        orderCheckboxes.forEach(checkbox => {
+            checkbox.checked = selectAllCheckbox.checked;
+            if (selectAllCheckbox.checked) {
+                this.selectedOrders.add(checkbox.value);
+            } else {
+                this.selectedOrders.delete(checkbox.value);
+            }
+        });
+    }
+
+    updateSelectAllCheckbox() {
+        const selectAllCheckbox = document.getElementById('selectAll');
+        const orderCheckboxes = document.querySelectorAll('.order-checkbox');
+        
+        if (orderCheckboxes.length === 0) {
+            selectAllCheckbox.checked = false;
+            return;
+        }
+        
+        const checkedCount = Array.from(orderCheckboxes).filter(cb => cb.checked).length;
+        selectAllCheckbox.checked = checkedCount === orderCheckboxes.length;
+        selectAllCheckbox.indeterminate = checkedCount > 0 && checkedCount < orderCheckboxes.length;
+    }
+
+    clearFilters() {
+        const searchInput = document.getElementById('searchInput');
+        const statusFilter = document.getElementById('statusFilter');
+        const paymentFilter = document.getElementById('paymentFilter');
+        const dateFilter = document.getElementById('dateFilter');
+
+        if (searchInput) searchInput.value = '';
+        if (statusFilter) statusFilter.value = '';
+        if (paymentFilter) paymentFilter.value = '';
+        if (dateFilter) dateFilter.value = '';
+        
+        this.filters = {};
+        this.loadOrders();
+    }
+
+    applyFilters() {
+        this.currentPage = 1;
+        this.loadOrders();
+    }
+
+    async exportOrders() {
+        try {
+            const response = await adminAPI.exportOrders(this.filters);
+            const blob = new Blob([response.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `orders-${new Date().toISOString().split('T')[0]}.xlsx`;
+            document.body.appendChild(a);
+            a.click();
+            window.URL.revokeObjectURL(url);
+            document.body.removeChild(a);
+        } catch (error) {
+            console.error('Error exporting orders:', error);
+            this.showError('Không thể xuất danh sách đơn hàng');
+        }
+    }
+
+    showBulkActions() {
+        if (this.selectedOrders.size === 0) {
+            this.showError('Vui lòng chọn ít nhất một đơn hàng');
+            return;
+        }
+        
+        const modal = document.getElementById('bulkActionsModal');
+        if (modal) {
+            modal.style.display = 'flex';
+        }
+    }
+
+    async bulkUpdateStatus(status) {
+        try {
+            const orderIds = Array.from(this.selectedOrders);
+            await adminAPI.bulkUpdateOrderStatus(orderIds, status);
+            
+            this.showSuccess(`Đã cập nhật trạng thái ${orderIds.length} đơn hàng`);
+            this.selectedOrders.clear();
+            this.loadOrders();
+            this.closeBulkActions();
+        } catch (error) {
+            console.error('Error bulk updating orders:', error);
+            this.showError('Không thể cập nhật trạng thái đơn hàng');
+        }
+    }
+
+    async viewOrderDetail(orderId) {
+        try {
+            const response = await adminAPI.getOrder(orderId);
+            this.displayOrderDetail(response.data);
+            const modal = document.getElementById('orderDetailModal');
+            if (modal) {
+                modal.style.display = 'flex';
+            }
+        } catch (error) {
+            console.error('Error loading order detail:', error);
+            this.showError('Không thể tải chi tiết đơn hàng');
+        }
+    }
+
+    displayOrderDetail(order) {
+        const content = document.getElementById('orderDetailContent');
+        if (!content) return;
+
+        content.innerHTML = `
+            <div class="order-detail">
+                <div class="detail-section">
+                    <h4>Thông tin đơn hàng</h4>
+                    <div class="detail-grid">
+                        <div class="detail-item">
+                            <label>Mã đơn hàng:</label>
+                            <span>${order.orderNumber}</span>
+                        </div>
+                        <div class="detail-item">
+                            <label>Ngày tạo:</label>
+                            <span>${this.formatDate(order.createdAt)}</span>
+                        </div>
+                        <div class="detail-item">
+                            <label>Trạng thái:</label>
+                            <span class="status-badge status-${order.status}">${this.getStatusText(order.status)}</span>
+                        </div>
+                        <div class="detail-item">
+                            <label>Tổng tiền:</label>
+                            <span class="order-total">${this.formatCurrency(order.totalAmount)}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-section">
+                    <h4>Thông tin khách hàng</h4>
+                    <div class="detail-grid">
+                        <div class="detail-item">
+                            <label>Tên:</label>
+                            <span>${this.escapeHtml(order.customer.name)}</span>
+                        </div>
+                        <div class="detail-item">
+                            <label>Email:</label>
+                            <span>${this.escapeHtml(order.customer.email)}</span>
+                        </div>
+                        <div class="detail-item">
+                            <label>Điện thoại:</label>
+                            <span>${this.escapeHtml(order.customer.phone || 'N/A')}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-section">
+                    <h4>Sản phẩm</h4>
+                    <div class="products-list">
+                        ${order.items.map(item => `
+                            <div class="product-detail-item">
+                                <div class="product-info">
+                                    <div class="product-title">${this.escapeHtml(item.product.title)}</div>
+                                    <div class="product-author">${this.escapeHtml(item.product.author)}</div>
+                                </div>
+                                <div class="product-quantity">x${item.quantity}</div>
+                                <div class="product-price">${this.formatCurrency(item.price)}</div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    closeOrderDetail() {
+        const modal = document.getElementById('orderDetailModal');
+        if (modal) {
+            modal.style.display = 'none';
+        }
+    }
+
+    closeBulkActions() {
+        const modal = document.getElementById('bulkActionsModal');
+        if (modal) {
+            modal.style.display = 'none';
+        }
+    }
+
+    // Utility methods
+    formatCurrency(amount) {
+        return new Intl.NumberFormat('vi-VN', {
+            style: 'currency',
+            currency: 'VND'
+        }).format(amount);
+    }
+
+    formatDate(date) {
+        return new Date(date).toLocaleDateString('vi-VN');
+    }
+
+    getStatusText(status) {
+        const statusMap = {
+            pending: 'Chờ xử lý',
+            processing: 'Đang xử lý',
+            shipped: 'Đã giao',
+            delivered: 'Hoàn thành',
+            cancelled: 'Đã hủy'
+        };
+        return statusMap[status] || status;
+    }
+
+    escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    showError(message) {
+        console.error('Orders Error:', message);
+        adminAPI.showToast(message, 'error');
+    }
+
+    showSuccess(message) {
+        console.log('Orders Success:', message);
+        adminAPI.showToast(message, 'success');
+    }
+}
+
+// Settings Management Functions
+class SettingsManager {
+    constructor() {
+        this.settings = {};
+        this.initializeEventListeners();
+        // Only load settings if we're on the settings page
+        if (document.querySelector('.settings-tab')) {
+            this.loadSettings();
+        }
+    }
+
+    initializeEventListeners() {
+        // Tab navigation
+        document.querySelectorAll('.nav-tab').forEach(tab => {
+            tab.addEventListener('click', (e) => {
+                this.switchTab(e.target.dataset.tab);
+            });
+        });
+
+        // Global functions
+        window.resetSettings = () => this.resetSettings();
+        window.saveAllSettings = () => this.saveAllSettings();
+        window.testEmailConnection = () => this.testEmailConnection();
+        window.clearCache = () => this.clearCache();
+        window.clearOldLogs = () => this.clearOldLogs();
+        window.optimizeDatabase = () => this.optimizeDatabase();
+        window.toggleMaintenanceMode = () => this.toggleMaintenanceMode();
+    }
+
+    switchTab(tabName) {
+        // Update active tab
+        document.querySelectorAll('.nav-tab').forEach(tab => {
+            tab.classList.remove('active');
+        });
+        document.querySelector(`[data-tab="${tabName}"]`).classList.add('active');
+
+        // Update active content
+        document.querySelectorAll('.settings-tab').forEach(tab => {
+            tab.classList.remove('active');
+        });
+        document.getElementById(`${tabName}-tab`).classList.add('active');
+    }
+
+    async loadSettings() {
+        try {
+            const response = await adminAPI.getSettings();
+            this.settings = response.data;
+            this.populateSettings();
+        } catch (error) {
+            console.error('Error loading settings:', error);
+            this.showError('Không thể tải cài đặt');
+        }
+    }
+
+    populateSettings() {
+        // General settings
+        const siteName = document.getElementById('siteName');
+        const siteDescription = document.getElementById('siteDescription');
+        const metaTitle = document.getElementById('metaTitle');
+        const metaDescription = document.getElementById('metaDescription');
+        const metaKeywords = document.getElementById('metaKeywords');
+
+        if (siteName) siteName.value = this.settings.siteName || '';
+        if (siteDescription) siteDescription.value = this.settings.siteDescription || '';
+        if (metaTitle) metaTitle.value = this.settings.metaTitle || '';
+        if (metaDescription) metaDescription.value = this.settings.metaDescription || '';
+        if (metaKeywords) metaKeywords.value = this.settings.metaKeywords || '';
+
+        // Security settings
+        const tokenExpiry = document.getElementById('tokenExpiry');
+        const maxLoginAttempts = document.getElementById('maxLoginAttempts');
+        const lockoutDuration = document.getElementById('lockoutDuration');
+        const minPasswordLength = document.getElementById('minPasswordLength');
+
+        if (tokenExpiry) tokenExpiry.value = this.settings.tokenExpiry || 15;
+        if (maxLoginAttempts) maxLoginAttempts.value = this.settings.maxLoginAttempts || 5;
+        if (lockoutDuration) lockoutDuration.value = this.settings.lockoutDuration || 30;
+        if (minPasswordLength) minPasswordLength.value = this.settings.minPasswordLength || 8;
+
+        // Email settings
+        const smtpHost = document.getElementById('smtpHost');
+        const smtpPort = document.getElementById('smtpPort');
+        const smtpUsername = document.getElementById('smtpUsername');
+        const smtpPassword = document.getElementById('smtpPassword');
+        const fromEmail = document.getElementById('fromEmail');
+        const fromName = document.getElementById('fromName');
+
+        if (smtpHost) smtpHost.value = this.settings.smtpHost || '';
+        if (smtpPort) smtpPort.value = this.settings.smtpPort || 587;
+        if (smtpUsername) smtpUsername.value = this.settings.smtpUsername || '';
+        if (smtpPassword) smtpPassword.value = this.settings.smtpPassword || '';
+        if (fromEmail) fromEmail.value = this.settings.fromEmail || '';
+        if (fromName) fromName.value = this.settings.fromName || '';
+
+        // Payment settings
+        const defaultShippingFee = document.getElementById('defaultShippingFee');
+        const freeShippingThreshold = document.getElementById('freeShippingThreshold');
+        const processingFee = document.getElementById('processingFee');
+
+        if (defaultShippingFee) defaultShippingFee.value = this.settings.defaultShippingFee || 30000;
+        if (freeShippingThreshold) freeShippingThreshold.value = this.settings.freeShippingThreshold || 500000;
+        if (processingFee) processingFee.value = this.settings.processingFee || 2.5;
+
+        // Notification settings
+        const notifyNewOrders = document.getElementById('notifyNewOrders');
+        const notifyNewUsers = document.getElementById('notifyNewUsers');
+        const notifyNewProducts = document.getElementById('notifyNewProducts');
+        const notifyNewReviews = document.getElementById('notifyNewReviews');
+
+        if (notifyNewOrders) notifyNewOrders.checked = this.settings.notifyNewOrders || false;
+        if (notifyNewUsers) notifyNewUsers.checked = this.settings.notifyNewUsers || false;
+        if (notifyNewProducts) notifyNewProducts.checked = this.settings.notifyNewProducts || false;
+        if (notifyNewReviews) notifyNewReviews.checked = this.settings.notifyNewReviews || false;
+
+        // Maintenance settings
+        const maintenanceMode = document.getElementById('maintenanceMode');
+        const maintenanceMessage = document.getElementById('maintenanceMessage');
+
+        if (maintenanceMode) maintenanceMode.checked = this.settings.maintenanceMode || false;
+        if (maintenanceMessage) maintenanceMessage.value = this.settings.maintenanceMessage || '';
+    }
+
+    async saveAllSettings() {
+        try {
+            const settings = this.collectSettings();
+            await adminAPI.updateSettings(settings);
+            this.showSuccess('Đã lưu cài đặt thành công');
+        } catch (error) {
+            console.error('Error saving settings:', error);
+            this.showError('Không thể lưu cài đặt');
+        }
+    }
+
+    collectSettings() {
+        return {
+            // General
+            siteName: document.getElementById('siteName')?.value || '',
+            siteDescription: document.getElementById('siteDescription')?.value || '',
+            metaTitle: document.getElementById('metaTitle')?.value || '',
+            metaDescription: document.getElementById('metaDescription')?.value || '',
+            metaKeywords: document.getElementById('metaKeywords')?.value || '',
+
+            // Security
+            tokenExpiry: parseInt(document.getElementById('tokenExpiry')?.value || 15),
+            maxLoginAttempts: parseInt(document.getElementById('maxLoginAttempts')?.value || 5),
+            lockoutDuration: parseInt(document.getElementById('lockoutDuration')?.value || 30),
+            minPasswordLength: parseInt(document.getElementById('minPasswordLength')?.value || 8),
+            requireUppercase: document.getElementById('requireUppercase')?.checked || false,
+            requireNumbers: document.getElementById('requireNumbers')?.checked || false,
+            requireSpecialChars: document.getElementById('requireSpecialChars')?.checked || false,
+
+            // Email
+            smtpHost: document.getElementById('smtpHost')?.value || '',
+            smtpPort: parseInt(document.getElementById('smtpPort')?.value || 587),
+            smtpUsername: document.getElementById('smtpUsername')?.value || '',
+            smtpPassword: document.getElementById('smtpPassword')?.value || '',
+            fromEmail: document.getElementById('fromEmail')?.value || '',
+            fromName: document.getElementById('fromName')?.value || '',
+
+            // Payment
+            defaultShippingFee: parseInt(document.getElementById('defaultShippingFee')?.value || 30000),
+            freeShippingThreshold: parseInt(document.getElementById('freeShippingThreshold')?.value || 500000),
+            processingFee: parseFloat(document.getElementById('processingFee')?.value || 2.5),
+
+            // Notifications
+            notifyNewOrders: document.getElementById('notifyNewOrders')?.checked || false,
+            notifyNewUsers: document.getElementById('notifyNewUsers')?.checked || false,
+            notifyNewProducts: document.getElementById('notifyNewProducts')?.checked || false,
+            notifyNewReviews: document.getElementById('notifyNewReviews')?.checked || false,
+
+            // Maintenance
+            maintenanceMode: document.getElementById('maintenanceMode')?.checked || false,
+            maintenanceMessage: document.getElementById('maintenanceMessage')?.value || ''
+        };
+    }
+
+    async testEmailConnection() {
+        try {
+            await adminAPI.testEmailConnection();
+            this.showSuccess('Kết nối email thành công');
+        } catch (error) {
+            console.error('Error testing email:', error);
+            this.showError('Không thể kết nối email');
+        }
+    }
+
+    async clearCache() {
+        try {
+            await adminAPI.clearCache();
+            this.showSuccess('Đã xóa cache thành công');
+        } catch (error) {
+            console.error('Error clearing cache:', error);
+            this.showError('Không thể xóa cache');
+        }
+    }
+
+    async clearOldLogs() {
+        try {
+            await adminAPI.clearOldLogs();
+            this.showSuccess('Đã xóa logs cũ thành công');
+        } catch (error) {
+            console.error('Error clearing logs:', error);
+            this.showError('Không thể xóa logs');
+        }
+    }
+
+    async optimizeDatabase() {
+        try {
+            await adminAPI.optimizeDatabase();
+            this.showSuccess('Đã tối ưu database thành công');
+        } catch (error) {
+            console.error('Error optimizing database:', error);
+            this.showError('Không thể tối ưu database');
+        }
+    }
+
+    async toggleMaintenanceMode() {
+        try {
+            const enabled = document.getElementById('maintenanceMode')?.checked || false;
+            const message = document.getElementById('maintenanceMessage')?.value || '';
+            await adminAPI.toggleMaintenanceMode(enabled, message);
+            
+            if (enabled) {
+                this.showSuccess('Đã bật chế độ bảo trì');
+            } else {
+                this.showSuccess('Đã tắt chế độ bảo trì');
+            }
+        } catch (error) {
+            console.error('Error toggling maintenance mode:', error);
+            this.showError('Không thể thay đổi chế độ bảo trì');
+        }
+    }
+
+    resetSettings() {
+        if (confirm('Bạn có chắc chắn muốn khôi phục cài đặt mặc định?')) {
+            this.loadSettings();
+            this.showSuccess('Đã khôi phục cài đặt mặc định');
+        }
+    }
+
+    showError(message) {
+        console.error('Settings Error:', message);
+        adminAPI.showToast(message, 'error');
+    }
+
+    showSuccess(message) {
+        console.log('Settings Success:', message);
+        adminAPI.showToast(message, 'success');
+    }
+}
+
+// Initialize admin functionality when DOM is loaded
+document.addEventListener('DOMContentLoaded', function() {
+    // Don't auto-check auth - let pages handle it themselves
+    // checkAdminAuth();
+    
+    // Initialize admin features
+    initializeAdminFeatures();
+    
+    // Initialize managers only if their containers exist
+    if (document.getElementById('ordersTableBody')) {
+        window.ordersManager = new OrdersManager();
+    }
+    
+    if (document.querySelector('.settings-tab')) {
+        window.settingsManager = new SettingsManager();
+    }
 });
 
-// Export for global access
-window.AdminDashboard = AdminDashboard;
+// Check admin authentication
+async function checkAdminAuth() {
+    try {
+        const response = await adminAPI.request('/auth/me');
+        if (response.success && response.data.user.role !== 'admin') {
+            // Redirect non-admin users
+            window.location.href = '../../index.php';
+        }
+    } catch (error) {
+        // Redirect to login if not authenticated
+        window.location.href = '../../pages/auth/login.php';
+    }
+}
+
+// Initialize admin features
+function initializeAdminFeatures() {
+    // Add global keyboard shortcuts
+    document.addEventListener('keydown', function(e) {
+        // Ctrl + R to refresh dashboard
+        if (e.ctrlKey && e.key === 'r') {
+            e.preventDefault();
+            if (typeof refreshDashboard === 'function') {
+                refreshDashboard();
+            }
+        }
+        
+        // Ctrl + K to focus search
+        if (e.ctrlKey && e.key === 'k') {
+            e.preventDefault();
+            const searchInput = document.getElementById('searchInput');
+            if (searchInput) {
+                searchInput.focus();
+            }
+        }
+    });
+
+    // Add confirmation dialogs for destructive actions
+    document.addEventListener('click', function(e) {
+        if (e.target.matches('[data-confirm]')) {
+            const message = e.target.getAttribute('data-confirm');
+            if (!confirm(message)) {
+                e.preventDefault();
+            }
+        }
+    });
+
+    // Add auto-save functionality for forms
+    const forms = document.querySelectorAll('form[data-autosave]');
+    forms.forEach(form => {
+        const formId = form.getAttribute('data-autosave');
+        const savedData = localStorage.getItem(`form_${formId}`);
+        
+        if (savedData) {
+            try {
+                const data = JSON.parse(savedData);
+                Object.keys(data).forEach(key => {
+                    const input = form.querySelector(`[name="${key}"]`);
+                    if (input) {
+                        input.value = data[key];
+                    }
+                });
+            } catch (error) {
+                console.error('Failed to restore form data:', error);
+            }
+        }
+
+        // Save form data on input
+        form.addEventListener('input', function() {
+            const formData = new FormData(form);
+            const data = Object.fromEntries(formData.entries());
+            localStorage.setItem(`form_${formId}`, JSON.stringify(data));
+        });
+
+        // Clear saved data on successful submit
+        form.addEventListener('submit', function() {
+            localStorage.removeItem(`form_${formId}`);
+        });
+    });
+}
+
+// Chart.js configuration for admin charts
+if (typeof Chart !== 'undefined') {
+    Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+    Chart.defaults.font.size = 12;
+    Chart.defaults.color = '#6b7280';
+    
+    Chart.defaults.plugins.legend.labels.usePointStyle = true;
+    Chart.defaults.plugins.legend.labels.padding = 20;
+}
+
+// Export functions for global use
+window.adminAPI = adminAPI;

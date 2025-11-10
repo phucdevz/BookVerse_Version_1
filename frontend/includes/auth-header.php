@@ -31,7 +31,7 @@
     <?php }} ?>
     
     <?php if (!empty($extraJs)) { foreach ($extraJs as $js) { ?>
-    <script src="<?php echo $js; ?>"></script>
+    <script src="<?php echo $js; ?>?v=<?php echo time(); ?>"></script>
     <?php }} ?>
 </head>
 <body class="auth-body">

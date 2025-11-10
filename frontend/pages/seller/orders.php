@@ -1,9 +1,33 @@
 <?php 
 $pageTitle='Quản lý đơn hàng'; 
-$extraCss=['../../assets/css/main.css', '../../assets/css/seller.css']; 
-$extraJs=['../../assets/js/main.js', '../../assets/js/api.js','../../assets/js/seller.js'];
+$extraCss=['assets/css/global.css', 'assets/css/seller.css']; 
+$extraJs=['assets/js/main.js', 'assets/js/api.js','assets/js/seller.js'];
 include __DIR__.'/../../includes/header.php'; 
 ?>
+
+<!-- Client-side auth check -->
+<script>
+if (!localStorage.getItem('bookverse_token')) {
+    window.location.href = '../../pages/auth/login.php';
+}
+</script>
+
+<style>
+<?php include __DIR__ . '/../../assets/css/seller.css'; ?>
+</style>
+
+<script>
+<?php include __DIR__ . '/../../assets/js/config.js'; ?>
+</script>
+<script>
+<?php include __DIR__ . '/../../assets/js/main.js'; ?>
+</script>
+<script>
+<?php include __DIR__ . '/../../assets/js/api.js'; ?>
+</script>
+<script>
+<?php include __DIR__ . '/../../assets/js/seller.js'; ?>
+</script>
 
 <!-- Breadcrumb -->
 <nav class="breadcrumb" aria-label="Breadcrumb">

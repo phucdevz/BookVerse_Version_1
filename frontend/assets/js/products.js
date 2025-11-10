@@ -76,26 +76,37 @@ class ProductsManager {
     // Load products data
     async loadProducts() {
         try {
-            // Simulate API call - replace with actual API
-            const response = await fetch('/api/seller/products', {
-                headers: {
-                    'Authorization': `Bearer ${localStorage.getItem('token')}`
-                }
+            // Build query parameters
+            const params = {
+                page: this.currentPage,
+                limit: this.itemsPerPage
+            };
+
+            // Add status filter
+            if (this.filters.status) {
+                params.status = this.filters.status;
+            }
+
+            // Add sort
+            params.sort = this.filters.sort === 'newest' ? 'createdAt' : this.filters.sort;
+            params.order = 'desc';
+
+            // Call real API using window.api
+            const response = await window.api.request('/seller/products', {
+                method: 'GET'
             });
             
-            if (response.ok) {
-                const data = await response.json();
-                this.products = data.products || [];
+            if (response.success && response.data.products) {
+                this.products = response.data.products;
+                this.renderProducts();
+                this.updateProductCount();
             } else {
-                // Fallback to mock data
-                this.products = this.getMockProducts();
+                throw new Error('Failed to load products from API');
             }
-            
-            this.renderProducts();
-            this.updateProductCount();
         } catch (error) {
             console.error('Error loading products:', error);
             // Use mock data as fallback
+            console.warn('Using mock data as fallback');
             this.products = this.getMockProducts();
             this.renderProducts();
             this.updateProductCount();

@@ -1,7 +1,7 @@
 <?php 
 $pageTitle='Đăng nhập'; 
-$extraCss=['../../assets/css/main.css', '../../assets/css/auth.css']; 
-$extraJs=['../../assets/js/main.js', '../../assets/js/api.js', '../../assets/js/auth.js'];
+$extraCss=['../../assets/css/auth.css', '../../assets/css/notifications.css']; 
+$extraJs=['../../assets/js/notifications.js', '../../assets/js/config.js', '../../assets/js/api.js', '../../assets/js/auth.js'];
 include __DIR__.'/../../includes/auth-header.php'; 
 ?>
 
@@ -60,7 +60,7 @@ include __DIR__.'/../../includes/auth-header.php';
         
         <div class="auth-sep"><span>Hoặc</span></div>
         
-        <form id="loginForm" class="auth-form" action="login.php" method="POST">
+        <form id="loginForm" class="auth-form">
             <div id="loginError" class="error-message" style="display: none;"></div>
             
             <label>

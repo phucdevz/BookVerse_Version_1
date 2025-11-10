@@ -1,4 +1,8 @@
 <?php 
+// Require user authentication
+require_once __DIR__.'/../../includes/auth-check.php';
+requireAnyRole(['user', 'seller', 'admin']);
+
 $pageTitle='Sản phẩm yêu thích'; 
 $extraCss=['../../assets/css/main.css', '../../assets/css/account.css']; 
 $extraJs=['../../assets/js/main.js', '../../assets/js/api.js', '../../assets/js/pages/wishlist.js'];

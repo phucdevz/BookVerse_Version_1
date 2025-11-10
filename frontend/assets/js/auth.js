@@ -2,6 +2,7 @@
 class AuthManager {
     constructor() {
         this.api = window.api;
+        console.log('[Auth] AuthManager initialized', { apiReady: !!this.api });
         this.initializeEventListeners();
         this.checkAuthStatus();
     }
@@ -10,7 +11,10 @@ class AuthManager {
         // Login form
         const loginForm = document.getElementById('loginForm');
         if (loginForm) {
+            console.log('[Auth] Binding login form submit');
             loginForm.addEventListener('submit', (e) => this.handleLogin(e));
+        } else {
+            console.warn('[Auth] loginForm not found');
         }
 
         // Register form
@@ -80,6 +84,7 @@ class AuthManager {
 
     async handleLogin(e) {
         e.preventDefault();
+        console.log('[Auth] handleLogin submit');
         
         const form = e.target;
         const formData = new FormData(form);
@@ -89,32 +94,88 @@ class AuthManager {
         const loginBtn = document.getElementById('loginBtn');
         const btnText = loginBtn.querySelector('.btn-text');
         const btnLoading = loginBtn.querySelector('.btn-loading');
-        const errorDiv = document.getElementById('loginError');
         
         try {
             this.setLoading(loginBtn, btnText, btnLoading, true);
-            this.hideError(errorDiv);
+            const loadingId = (typeof notificationManager !== 'undefined' && notificationManager)
+                ? notificationManager.loading('Đang đăng nhập...')
+                : null;
             
-            const response = await this.api.login(email, password);
+            // Call real API
+            console.log('[Auth] Calling API login');
+            const resp = await this.api.login(email, password);
+            console.log('[Auth] Login response OK');
+            if (loadingId && typeof notificationManager !== 'undefined') notificationManager.close(loadingId);
             
-            if (response.success) {
-                this.api.setToken(response.data.token);
-                this.showSuccess('Đăng nhập thành công! Đang chuyển hướng...');
-                
-                // Redirect based on user role
-                setTimeout(() => {
-                    const user = response.data.user;
-                    if (user.role === 'admin') {
-                        window.location.href = '../../pages/admin/dashboard.php';
-                    } else if (user.role === 'seller') {
-                        window.location.href = '../../pages/seller/dashboard.php';
-                    } else {
-                        window.location.href = '../../index.php';
-                    }
-                }, 1500);
+            // Save token for frontend JS
+            const token = resp?.data?.token;
+            if (!token) {
+                throw new Error('Phản hồi không hợp lệ từ máy chủ (không có token)');
             }
+            this.api.setToken(token);
+            console.log('[Auth] Token set');
+            
+            // Also set cookie for PHP detection (24h)
+            document.cookie = `bookverse_token=${token}; path=/; max-age=${24 * 60 * 60}`;
+            
+            // Determine user and redirect
+            let user = resp?.data?.user;
+            try {
+                if (!user) {
+                    console.log('[Auth] Fetching /auth/me as fallback');
+                    const me = await this.api.getCurrentUser();
+                    user = me?.data?.user;
+                }
+            } catch (_) {}
+            
+            // Redirect based on user role - use absolute paths from frontend root
+            let redirectUrl;
+            let successMessage;
+            
+            // Get base URL (frontend root)
+            const baseUrl = window.location.origin + '/Bookverse/frontend';
+            
+            if (user?.role === 'admin') {
+                redirectUrl = baseUrl + '/pages/admin/dashboard.php';
+                successMessage = '🎉 Chào mừng Admin! Đang chuyển đến Dashboard quản trị...';
+            } else if (user?.role === 'seller') {
+                // Check if seller is approved
+                const isApproved = user?.sellerProfile?.isApproved;
+                if (isApproved) {
+                    redirectUrl = baseUrl + '/pages/seller/dashboard.php';
+                    successMessage = '🎉 Chào mừng Seller! Đang chuyển đến Dashboard bán hàng...';
+                } else {
+                    // Seller not approved yet
+                    redirectUrl = baseUrl + '/index.php';
+                    successMessage = '⏳ Đăng nhập thành công! Tài khoản seller của bạn đang chờ admin phê duyệt. Bạn có thể mua sắm trong khi chờ.';
+                }
+            } else {
+                redirectUrl = baseUrl + '/index.php';
+                successMessage = '🎉 Đăng nhập thành công! Chào mừng bạn quay trở lại!';
+            }
+            
+            // Show success notification and redirect
+            if (typeof notificationManager !== 'undefined' && notificationManager) {
+                notificationManager.success(successMessage);
+            }
+            
+            // Always use direct redirect with setTimeout
+            setTimeout(() => {
+                window.location.href = redirectUrl;
+            }, 1500);
         } catch (error) {
-            this.showError(errorDiv, error.message || 'Đăng nhập thất bại. Vui lòng thử lại.');
+            console.error('Login error:', error);
+            // Prefer APIError details if available
+            const apiMsg = error?.data?.message || error?.message || 'Đăng nhập thất bại. Vui lòng kiểm tra lại!';
+            if (typeof notificationManager !== 'undefined' && notificationManager?.showAuthError) {
+                notificationManager.showAuthError(apiMsg);
+            } else if (typeof showAuthError === 'function') {
+                showAuthError(apiMsg);
+            } else if (typeof showError === 'function') {
+                showError(apiMsg);
+            } else {
+                alert(apiMsg);
+            }
         } finally {
             this.setLoading(loginBtn, btnText, btnLoading, false);
         }
@@ -131,16 +192,14 @@ class AuthManager {
         const confirmPassword = formData.get('confirmPassword');
         
         if (password !== confirmPassword) {
-            const errorDiv = document.getElementById('registerError');
-            this.showError(errorDiv, 'Mật khẩu xác nhận không khớp.');
+            showError('Mật khẩu xác nhận không khớp.');
             return;
         }
         
         // Validate terms agreement
         const agreeTerms = formData.get('agreeTerms');
         if (!agreeTerms) {
-            const errorDiv = document.getElementById('registerError');
-            this.showError(errorDiv, 'Vui lòng đồng ý với điều khoản sử dụng.');
+            showError('Vui lòng đồng ý với điều khoản sử dụng.');
             return;
         }
         
@@ -161,29 +220,50 @@ class AuthManager {
         const registerBtn = document.getElementById('registerBtn');
         const btnText = registerBtn.querySelector('.btn-text');
         const btnLoading = registerBtn.querySelector('.btn-loading');
-        const errorDiv = document.getElementById('registerError');
         
         try {
             this.setLoading(registerBtn, btnText, btnLoading, true);
-            this.hideError(errorDiv);
             
-            const response = await this.api.register(userData);
+            // Show loading notification
+            const loadingId = showLoading('Đang tạo tài khoản...');
             
-            if (response.success) {
-                this.api.setToken(response.data.token);
-                this.showSuccess('Đăng ký thành công! Đang chuyển hướng...');
-                
-                setTimeout(() => {
-                    // Redirect based on account type
-                    if (accountType === 'seller') {
-                        window.location.href = 'seller-register.php?step=2';
-                    } else {
-                        window.location.href = 'login.php?registered=true';
-                    }
-                }, 1500);
+            // Call real API
+            const resp = await this.api.register(userData);
+            if (!resp?.success) {
+                throw new Error(resp?.message || 'Đăng ký thất bại');
             }
+            
+            // Close loading notification
+            notificationManager.close(loadingId);
+            
+            // Show success notification with redirect
+            const accountTypeText = accountType === 'buyer' ? 'Người mua' : 
+                                  accountType === 'seller' ? 'Người bán' : 'Người dùng';
+            
+            // Check if needs approval from API response
+            const needsApproval = resp?.data?.needsApproval || false;
+            const approvalNote = needsApproval 
+                ? '\\n\\n⏳ Lưu ý: Tài khoản seller cần admin phê duyệt trước khi có thể bán hàng.'
+                : '';
+            
+            if (typeof notificationManager !== 'undefined' && notificationManager?.showAuthSuccess) {
+                notificationManager.showAuthSuccess(`🎉 Đăng ký thành công!\\n\\nLoại tài khoản: ${accountTypeText}\\nEmail: ${userData.email}${approvalNote}\\n\\nChuyển đến trang đăng nhập...`, 'login.php');
+            } else if (typeof showAuthSuccess === 'function') {
+                showAuthSuccess(`🎉 Đăng ký thành công!\\n\\nLoại tài khoản: ${accountTypeText}\\nEmail: ${userData.email}${approvalNote}\\n\\nChuyển đến trang đăng nhập...`, 'login.php');
+            } else {
+                window.location.href = 'login.php';
+            }
+            
         } catch (error) {
-            this.showError(errorDiv, error.message || 'Đăng ký thất bại. Vui lòng thử lại.');
+            console.error('Registration error:', error);
+            const msg = error?.data?.message || error?.message || 'Có lỗi xảy ra khi đăng ký. Vui lòng thử lại!';
+            if (typeof notificationManager !== 'undefined' && notificationManager?.showAuthError) {
+                notificationManager.showAuthError(msg);
+            } else if (typeof showAuthError === 'function') {
+                showAuthError(msg);
+            } else {
+                alert(msg);
+            }
         } finally {
             this.setLoading(registerBtn, btnText, btnLoading, false);
         }
@@ -468,4 +548,44 @@ style.textContent = `
         }
     }
 `;
-document.head.appendChild(style);
+document.head.appendChild(style);// JWT Token creation (simplified for demo)
+function createJWTToken(payload) {
+    const header = {
+        alg: 'HS256',
+        typ: 'JWT'
+    };
+    
+    const encodedHeader = btoa(JSON.stringify(header));
+    const encodedPayload = btoa(JSON.stringify(payload));
+    const signature = btoa('mock-signature'); // In production, use proper HMAC
+    
+    return `${encodedHeader}.${encodedPayload}.${signature}`;
+}
+
+// Check token expiry
+function isTokenExpired(token) {
+    try {
+        const parts = token.split('.');
+        const payload = JSON.parse(atob(parts[1]));
+        return payload.exp < Math.floor(Date.now() / 1000);
+    } catch (error) {
+        return true;
+    }
+}
+
+// Auto-logout when token expires
+function checkTokenExpiry() {
+    const token = sessionStorage.getItem('bookverse_token');
+    if (token && isTokenExpired(token)) {
+        sessionStorage.removeItem('bookverse_token');
+        document.cookie = 'bookverse_token=; path=/; max-age=0';
+        showError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+        setTimeout(() => {
+            window.location.href = 'pages/auth/login.php';
+        }, 2000);
+    }
+}
+
+// Check token every 5 minutes
+setInterval(checkTokenExpiry, 5 * 60 * 1000);
+

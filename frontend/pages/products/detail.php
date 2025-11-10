@@ -1,7 +1,7 @@
 <?php 
 $pageTitle='Chi tiết sản phẩm'; 
-$extraCss=['../../assets/css/main.css', '../../assets/css/products.css', '../../assets/css/product-detail.css']; 
-$extraJs=['../../assets/js/main.js', '../../assets/js/api.js','../../assets/js/product.js'];
+$extraCss=['assets/css/global.css', 'assets/css/products.css', 'assets/css/product-detail.css']; 
+$extraJs=['assets/js/main.js', 'assets/js/api.js','assets/js/product.js'];
 include __DIR__.'/../../includes/header.php'; 
 ?>
 

@@ -1,9 +1,16 @@
 <?php 
 $pageTitle='Dashboard Người Bán'; 
-$extraCss=['../../assets/css/main.css', '../../assets/css/seller.css']; 
-$extraJs=['../../assets/js/main.js', '../../assets/js/api.js','../../assets/js/seller.js'];
+$extraCss=['assets/css/global.css', 'assets/css/seller.css']; 
+$extraJs=['https://cdn.jsdelivr.net/npm/chart.js', 'assets/js/seller.js'];
 include __DIR__.'/../../includes/header.php'; 
 ?>
+
+<!-- Client-side auth check for seller -->
+<script>
+if (!localStorage.getItem('bookverse_token')) {
+    window.location.href = '../../pages/auth/login.php';
+}
+</script>
 
 <!-- Breadcrumb -->
 <nav class="breadcrumb" aria-label="Breadcrumb">
@@ -21,7 +28,7 @@ include __DIR__.'/../../includes/header.php';
         <div class="dashboard-header">
             <div class="header-content">
                 <div class="welcome-section">
-                    <h1>Chào mừng trở lại!</h1>
+                    <h1>Chào mừng trở lại! <span id="liveIndicator" class="live-indicator" title="Auto-refresh every 30s">🟢 LIVE</span></h1>
                     <p>Quản lý cửa hàng sách của bạn một cách hiệu quả</p>
                 </div>
                 <div class="quick-actions">
@@ -42,48 +49,48 @@ include __DIR__.'/../../includes/header.php';
             <div class="stat-card">
                 <div class="stat-icon">📦</div>
                 <div class="stat-content">
-                    <h3 id="totalProducts">0</h3>
+                    <h3 data-stat="totalProducts">⏳</h3>
                     <p>Tổng sản phẩm</p>
                 </div>
-                <div class="stat-trend positive">
-                    <span class="trend-icon">↗️</span>
-                    <span class="trend-value">+12%</span>
+                <div class="stat-trend" data-growth="products">
+                    <span class="trend-icon">⏳</span>
+                    <span class="trend-value">...</span>
                 </div>
             </div>
 
             <div class="stat-card">
                 <div class="stat-icon">💰</div>
                 <div class="stat-content">
-                    <h3 id="totalRevenue">0₫</h3>
+                    <h3 data-stat="totalRevenue">⏳</h3>
                     <p>Doanh thu tháng</p>
                 </div>
-                <div class="stat-trend positive">
-                    <span class="trend-icon">↗️</span>
-                    <span class="trend-value">+8%</span>
+                <div class="stat-trend" data-growth="revenue">
+                    <span class="trend-icon">⏳</span>
+                    <span class="trend-value">...</span>
                 </div>
             </div>
 
             <div class="stat-card">
                 <div class="stat-icon">🛒</div>
                 <div class="stat-content">
-                    <h3 id="totalOrders">0</h3>
+                    <h3 data-stat="totalOrders">⏳</h3>
                     <p>Đơn hàng</p>
                 </div>
-                <div class="stat-trend positive">
-                    <span class="trend-icon">↗️</span>
-                    <span class="trend-value">+15%</span>
+                <div class="stat-trend" data-growth="orders">
+                    <span class="trend-icon">⏳</span>
+                    <span class="trend-value">...</span>
                 </div>
             </div>
 
             <div class="stat-card">
-                <div class="stat-icon">⭐</div>
+                <div class="stat-icon">⏳</div>
                 <div class="stat-content">
-                    <h3 id="averageRating">0.0</h3>
-                    <p>Đánh giá TB</p>
+                    <h3 data-stat="pendingOrders">⏳</h3>
+                    <p>Chờ xử lý</p>
                 </div>
-                <div class="stat-trend neutral">
-                    <span class="trend-icon">→</span>
-                    <span class="trend-value">0%</span>
+                <div class="stat-trend" data-growth="pendingOrders">
+                    <span class="trend-icon">⏳</span>
+                    <span class="trend-value">...</span>
                 </div>
             </div>
         </div>

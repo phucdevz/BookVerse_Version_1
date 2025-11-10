@@ -6,8 +6,6 @@ class ProductsListManager {
         this.currentFilters = {
             search: '',
             categories: [],
-            minPrice: null,
-            maxPrice: null,
             ratings: [],
             availability: [],
             sort: 'createdAt-desc'
@@ -55,35 +53,6 @@ class ProductsListManager {
             });
         }
 
-        // Price range
-        const minPrice = document.getElementById('minPrice');
-        const maxPrice = document.getElementById('maxPrice');
-        const priceSlider = document.getElementById('priceSlider');
-
-        if (minPrice) {
-            minPrice.addEventListener('change', (e) => {
-                this.currentFilters.minPrice = e.target.value ? parseInt(e.target.value) : null;
-                this.currentPage = 1;
-                this.loadProducts();
-            });
-        }
-
-        if (maxPrice) {
-            maxPrice.addEventListener('change', (e) => {
-                this.currentFilters.maxPrice = e.target.value ? parseInt(e.target.value) : null;
-                this.currentPage = 1;
-                this.loadProducts();
-            });
-        }
-
-        if (priceSlider) {
-            priceSlider.addEventListener('input', (e) => {
-                this.currentFilters.maxPrice = parseInt(e.target.value);
-                if (maxPrice) maxPrice.value = e.target.value;
-                this.currentPage = 1;
-                this.loadProducts();
-            });
-        }
 
         // Rating filters
         const ratingFilters = document.querySelectorAll('.rating-filter input[type="checkbox"]');
@@ -147,19 +116,29 @@ class ProductsListManager {
     }
 
     async loadCategories() {
-        // Mock categories data
-        const mockCategories = [
-            { _id: '1', name: 'Văn học' },
-            { _id: '2', name: 'Kinh tế' },
-            { _id: '3', name: 'Khoa học' },
-            { _id: '4', name: 'Lịch sử' },
-            { _id: '5', name: 'Tâm lý học' },
-            { _id: '6', name: 'Công nghệ' },
-            { _id: '7', name: 'Nghệ thuật' },
-            { _id: '8', name: 'Thể thao' }
-        ];
-
-        this.renderCategories(mockCategories);
+        try {
+            // Load categories from API
+            const response = await window.api.getCategories();
+            if (response.success && response.data.categories) {
+                this.renderCategories(response.data.categories);
+            } else {
+                throw new Error('Failed to load categories');
+            }
+        } catch (error) {
+            console.error('Error loading categories:', error);
+            // Fallback to mock data if API fails
+            const mockCategories = [
+                { _id: '1', name: 'Văn học' },
+                { _id: '2', name: 'Kinh tế' },
+                { _id: '3', name: 'Khoa học' },
+                { _id: '4', name: 'Lịch sử' },
+                { _id: '5', name: 'Tâm lý học' },
+                { _id: '6', name: 'Công nghệ' },
+                { _id: '7', name: 'Nghệ thuật' },
+                { _id: '8', name: 'Thể thao' }
+            ];
+            this.renderCategories(mockCategories);
+        }
     }
 
     renderCategories(categories) {
@@ -205,8 +184,6 @@ class ProductsListManager {
         this.currentFilters = {
             search: '',
             categories: [],
-            minPrice: null,
-            maxPrice: null,
             ratings: [],
             availability: [],
             sort: 'createdAt-desc'
@@ -216,10 +193,6 @@ class ProductsListManager {
         const searchInput = document.getElementById('searchInput');
         if (searchInput) searchInput.value = '';
 
-        const minPrice = document.getElementById('minPrice');
-        const maxPrice = document.getElementById('maxPrice');
-        if (minPrice) minPrice.value = '';
-        if (maxPrice) maxPrice.value = '';
 
         const sortSelect = document.getElementById('sortSelect');
         if (sortSelect) sortSelect.value = 'createdAt-desc';
@@ -238,27 +211,61 @@ class ProductsListManager {
         this.showLoadingState();
 
         try {
-            // Simulate API delay
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            // Build API query parameters
+            const params = {
+                page: this.currentPage,
+                limit: 12
+            };
 
-            // Mock products data
+            // Add search filter
+            if (this.currentFilters.search) {
+                params.search = this.currentFilters.search;
+            }
+
+            // Add category filter
+            if (this.currentFilters.categories.length > 0) {
+                params.category = this.currentFilters.categories[0]; // API expects single category
+            }
+
+            // Add price range (if implemented in filters)
+            if (this.currentFilters.minPrice) {
+                params.minPrice = this.currentFilters.minPrice;
+            }
+            if (this.currentFilters.maxPrice) {
+                params.maxPrice = this.currentFilters.maxPrice;
+            }
+
+            // Add sort
+            const [sortField, sortOrder] = this.currentFilters.sort.split('-');
+            params.sort = sortField;
+            params.order = sortOrder;
+
+            // Call real API
+            const response = await window.api.getProducts(params);
+            
+            if (response.success && response.data.products) {
+                this.products = response.data.products;
+                this.totalProducts = response.data.pagination.total;
+
+                this.renderProducts();
+                this.updateResultsCount();
+                this.updatePagination();
+            } else {
+                throw new Error('Invalid API response');
+            }
+        } catch (error) {
+            console.error('Error loading products:', error);
+            // Fallback to mock data on error
+            console.warn('Using mock data as fallback');
             const mockProducts = this.getMockProducts();
-            
-            // Apply filters
             let filteredProducts = this.applyFilters(mockProducts);
-            
-            // Apply pagination
             const startIndex = (this.currentPage - 1) * 12;
             const endIndex = startIndex + 12;
             this.products = filteredProducts.slice(startIndex, endIndex);
             this.totalProducts = filteredProducts.length;
-
             this.renderProducts();
             this.updateResultsCount();
             this.updatePagination();
-        } catch (error) {
-            console.error('Error loading products:', error);
-            this.showErrorState(error.message);
         } finally {
             this.isLoading = false;
         }
@@ -444,13 +451,6 @@ class ProductsListManager {
             );
         }
 
-        // Price filter
-        if (this.currentFilters.minPrice !== null) {
-            filtered = filtered.filter(product => product.price >= this.currentFilters.minPrice);
-        }
-        if (this.currentFilters.maxPrice !== null) {
-            filtered = filtered.filter(product => product.price <= this.currentFilters.maxPrice);
-        }
 
         // Rating filter
         if (this.currentFilters.ratings.length > 0) {
@@ -539,27 +539,36 @@ class ProductsListManager {
     }
 
     createProductCard(product) {
+        // Handle both API format and mock format
+        const productName = product.title || product.name;
+        const productId = product._id || product.id;
+        const productImage = (product.images && product.images[0] && (product.images[0].url || product.images[0])) 
+                             || '/assets/images/placeholder-book.svg';
+        const productRating = product.rating ? (product.rating.average || 0) : (product.averageRating || 0);
+        const productReviews = product.rating ? (product.rating.count || 0) : (product.reviewCount || 0);
+        
         const discount = product.originalPrice && product.originalPrice > product.price 
             ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
             : 0;
 
-        const badge = discount > 0 ? 'sale' : (product.isNew ? 'new' : '');
-        const badgeText = discount > 0 ? `-${discount}%` : 'Mới';
+        const badge = discount > 0 ? 'sale' : (product.isNew || product.isFeatured ? 'new' : '');
+        const badgeText = discount > 0 ? `-${discount}%` : (product.isFeatured ? 'Nổi bật' : 'Mới');
 
         return `
-            <div class="product-card" data-product-id="${product._id}">
+            <div class="product-card" data-product-id="${productId}">
                 <div class="product-image">
-                    <img src="${product.images?.[0] || '/assets/images/placeholder-book.svg'}" 
-                         alt="${this.escapeHtml(product.name)}" 
-                         loading="lazy" />
+                    <img src="${productImage}" 
+                         alt="${this.escapeHtml(productName)}" 
+                         loading="lazy"
+                         onerror="this.src='../../assets/images/placeholder-book.svg'" />
                     ${badge ? `<div class="product-badge ${badge}">${badgeText}</div>` : ''}
                 </div>
                 <div class="product-info">
-                    <h3 class="product-title">${this.escapeHtml(product.name)}</h3>
+                    <h3 class="product-title">${this.escapeHtml(productName)}</h3>
                     <p class="product-author">${this.escapeHtml(product.author || 'Tác giả không xác định')}</p>
                     <div class="product-rating">
-                        <span class="product-stars">${this.renderStars(product.averageRating || 0)}</span>
-                        <span class="product-rating-text">(${product.reviewCount || 0})</span>
+                        <span class="product-stars">${this.renderStars(productRating)}</span>
+                        <span class="product-rating-text">(${productReviews})</span>
                     </div>
                     <div class="product-price">
                         <span class="product-current-price">${this.formatPrice(product.price)}</span>
@@ -568,11 +577,11 @@ class ProductsListManager {
                             : ''}
                     </div>
                     <div class="product-actions">
-                        <button class="add-to-cart-btn" data-product-id="${product._id}">
+                        <button class="add-to-cart-btn" data-product-id="${productId}">
                             <span>Thêm vào giỏ</span>
                             <span>🛒</span>
                         </button>
-                        <button class="wishlist-btn" data-product-id="${product._id}" title="Thêm vào yêu thích">
+                        <button class="wishlist-btn" data-product-id="${productId}" title="Thêm vào yêu thích">
                             <span>❤️</span>
                         </button>
                     </div>
@@ -623,8 +632,16 @@ class ProductsListManager {
 
     async addToCart(productId) {
         try {
-            this.showToast('Đã thêm vào giỏ hàng', 'success');
-            this.updateCartCount();
+            // Get product details from API
+            const response = await window.api.getProduct(productId);
+            if (response.success && response.data.product) {
+                // Add to cart using API helper
+                window.api.addToCart(response.data.product, 1);
+                this.showToast('Đã thêm vào giỏ hàng', 'success');
+                this.updateCartCount();
+            } else {
+                throw new Error('Failed to get product details');
+            }
         } catch (error) {
             console.error('Error adding to cart:', error);
             this.showToast('Lỗi khi thêm vào giỏ hàng', 'error');
